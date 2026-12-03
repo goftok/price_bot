@@ -29,3 +29,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.0.0] - 04-12.2026
+
+Complete rewrite as the `price_bot` package.
+
+### Fixed
+- 2dehands: the API returns at most 30 listings per page, but the bot asked for 100 and stopped
+  after the first page (28 of those 30 are paid "DAGTOPPER" ads), so it only saw ~2 new listings
+  per poll. The offsets 0/100/200 also skipped listings 30–99, 130–199, ...
+- 2dehands: listings with an id lower than the highest id seen so far (they do arrive out of
+  order) were silently dropped.
+- AutoScout24: no baseline, so every restart re-sent the newest page; duplicates whenever any
+  field of a listing changed; the 20 newest ads of all prices were fetched and filtered locally.
+- Telegram: messages with `<`, `>` or `&` in the title/description, photos Telegram could not
+  fetch, and rate limits (429) made the message fail and the listing was lost.
+- Otomoto: model filter returned nothing for models otomoto now splits by body style (A3, A4,
+  A6, ...); cars from 2026 raised "Year must be between 1900 and 2025"; unknown fuel types were
+  searched as petrol; fixed PLN/EUR rate (now the daily NBP rate).
+- 2dehands seller info (account age, reviews) no longer worked after a page redesign.
+
+### Added
+- Persistent state (SQLite): seen listings, delivery outbox with retries, catch-up after restarts.
+- Hourly self-audit that re-crawls the sites and reports undelivered listings to `ADMIN_CHAT_ID`;
+  `python -m price_bot.audit` to run it on demand.
+- Alerts to `ADMIN_CHAT_ID` when a site keeps failing or Telegram keeps rejecting messages.
+- `CONFIG_TO_USE=all` (or a comma-separated list) runs several configs in one process; configs
+  with the same search share one poller.
+- `DRY_RUN=1`, live API checks (`pytest -m live`).
+
+### Removed
+- cloudscraper, rich, geopy, art, brotli, deep-translator, sqlalchemy dependencies.

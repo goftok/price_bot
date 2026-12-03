@@ -1,24 +1,24 @@
 [tool.poetry]
 name = "price-bot"
-version = "0.1.0"
-description = ""
+version = "6.0.0"
+description = "Telegram sniper for new car listings on 2dehands.be and AutoScout24"
 authors = ["Ilya Dashkevich <94009854+goftok@users.noreply.github.com>"]
 readme = "README.md"
+packages = [{ include = "price_bot" }]
 
 [tool.poetry.dependencies]
 python = ">=3.12,<4.0"
 requests = "^2.31.0"
-rich = "^13.6.0"
 python-dotenv = "^1.0.0"
-deep-translator = "^1.11.4"
-geopy = "^2.4.1"
-art = "^6.1"
-pre-commit = "^3.7.0"
-pytest = "^8.2.1"
-brotli = "^1.1.0"
-sqlalchemy = "^2.0.36"
-cloudscraper = "^1.2.71"
+tzdata = ">=2024.1"
 
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.2.1"
+pre-commit = "^3.7.0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
 
 [build-system]
 requires = ["poetry-core"]

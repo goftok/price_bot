@@ -1,0 +1,522 @@
+{
+ "pageProps": {
+  "listings": [
+   {
+    "id": "dc6e2622-4b15-4480-92cd-101430c98e8c",
+    "title": "Suzuki Alto",
+    "identifier": {
+     "legacyId": null,
+     "crossReferenceId": null
+    },
+    "images": [
+     "https://prod.pictures.autoscout24.net/listing-images/dc6e2622-4b15-4480-92cd-101430c98e8c_9de70742-c77e-4061-806e-1124349ce8f7.jpg/250x188.webp",
+     "https://prod.pictures.autoscout24.net/listing-images/dc6e2622-4b15-4480-92cd-101430c98e8c_dd565f6c-1b8c-4ab4-b3b0-36877ed832c4.jpg/250x188.webp"
+    ],
+    "ocsImagesA": [],
+    "isOfferNew": true,
+    "price": {
+     "priceFormatted": "€ 1,850",
+     "isVatLabelLegallyRequired": false,
+     "priceRaw": 1850,
+     "isConditionalPrice": false
+    },
+    "availableNow": true,
+    "availability": {
+     "fromDate": null,
+     "inDays": null
+    },
+    "superDeal": {
+     "oldPriceFormatted": "",
+     "isEligible": false
+    },
+    "url": "/offers/suzuki-alto-1-0i-gl-gasoline-blue-cat_ma68mo2029-dc6e2622-4b15-4480-92cd-101430c98e8c",
+    "vehicle": {
+     "articleType": "Car",
+     "type": "Car",
+     "make": "Suzuki",
+     "model": "Alto",
+     "modelGroup": "Alto",
+     "variant": "Hatchback 5-Door",
+     "motorTypeName": "1.0",
+     "modelId": 2029,
+     "modelVersionInput": "1.0i GL",
+     "modelVersionCustom": null,
+     "subtitle": null,
+     "offerType": "U",
+     "transmission": "Manual",
+     "fuel": "Gasoline",
+     "mileageInKm": "210,000 km",
+     "engineDisplacementInCCM": "993 cc",
+     "isCurrentlyDamaged": false
+    },
+    "location": {
+     "countryCode": "BE",
+     "zip": "1300",
+     "city": "Wavre"
+    },
+    "seller": {
+     "dealer": {},
+     "id": "20000000",
+     "type": "PrivateSeller",
+     "links": {
+      "infoPage": "/lst?atype=C&cid=50673724"
+     },
+     "phones": []
+    },
+    "appliedAdTier": "T10",
+    "adTier": "T10",
+    "isOcs": false,
+    "specialConditions": [],
+    "statistics": {
+     "leadsRange": "Zero"
+    },
+    "searchResultType": "Organic",
+    "searchResultSection": "Main",
+    "tracking": {
+     "firstRegistration": "05-2011",
+     "fuelType": "b",
+     "imageContent": "no-placeholder|0.1287957275517122",
+     "isSmyleEligible": "false",
+     "mileage": "210000",
+     "priceLabel": "unknown",
+     "price": "1850",
+     "orderBucket": "unknown",
+     "modelTaxonomy": "[make_id:68, model_group_id:201406, variant_id:4908, generation_id:1428, motortype_id:9986, trim_id:480811];"
+    },
+    "coverImageAttractiveness": 0.1287957275517122,
+    "vehicleDetails": [
+     {
+      "data": "210,000 km",
+      "iconName": "mileage_odometer",
+      "ariaLabel": "Mileage"
+     },
+     {
+      "data": "Manual",
+      "iconName": "gearbox",
+      "ariaLabel": "Gear"
+     },
+     {
+      "data": "05/2011",
+      "iconName": "calendar",
+      "ariaLabel": "First registration"
+     },
+     {
+      "data": "Gasoline",
+      "iconName": "gas_pump",
+      "ariaLabel": "Fuel type"
+     },
+     {
+      "data": "40 kW (54 hp)",
+      "iconName": "speedometer",
+      "ariaLabel": "Power"
+     }
+    ],
+    "wltpValues": [],
+    "trackingParameters": [
+     {
+      "key": "boost_level",
+      "value": "t10"
+     },
+     {
+      "key": "applied_boost_level",
+      "value": "t10"
+     },
+     {
+      "key": "relevance_adjustment",
+      "value": "organic"
+     },
+     {
+      "key": "boosting_product",
+      "value": "none"
+     }
+    ]
+   },
+   {
+    "id": "7cf556aa-659c-48f7-810a-31508dc9b266",
+    "title": "Volkswagen Polo",
+    "identifier": {
+     "legacyId": null,
+     "crossReferenceId": null
+    },
+    "images": [
+     "https://prod.pictures.autoscout24.net/listing-images/7cf556aa-659c-48f7-810a-31508dc9b266_c0f70c01-5849-4aff-947c-247eb33a58cf.jpg/250x188.webp",
+     "https://prod.pictures.autoscout24.net/listing-images/7cf556aa-659c-48f7-810a-31508dc9b266_09072368-812d-4358-9b78-d98ab0410951.jpg/250x188.webp"
+    ],
+    "ocsImagesA": [],
+    "isOfferNew": true,
+    "price": {
+     "priceFormatted": "€ 2,880",
+     "isVatLabelLegallyRequired": false,
+     "priceRaw": 2880,
+     "isConditionalPrice": false
+    },
+    "availableNow": true,
+    "availability": {
+     "fromDate": null,
+     "inDays": null
+    },
+    "superDeal": {
+     "oldPriceFormatted": "",
+     "isEligible": false
+    },
+    "url": "/offers/volkswagen-polo-edition-gasoline-cat_ma74mo2090-7cf556aa-659c-48f7-810a-31508dc9b266",
+    "vehicle": {
+     "articleType": "Car",
+     "type": "Car",
+     "make": "Volkswagen",
+     "model": "Polo",
+     "modelGroup": "Polo",
+     "variant": "Hatchback 5-Door",
+     "motorTypeName": "1.2",
+     "modelId": 2090,
+     "modelVersionInput": "Edition",
+     "modelVersionCustom": null,
+     "subtitle": null,
+     "offerType": "U",
+     "transmission": "Manual",
+     "fuel": "Gasoline",
+     "mileageInKm": "148,000 km",
+     "engineDisplacementInCCM": "1,200 cc",
+     "isCurrentlyDamaged": false
+    },
+    "location": {
+     "countryCode": "BE",
+     "zip": "1930",
+     "city": "Zaventem"
+    },
+    "seller": {
+     "dealer": {},
+     "id": "20000001",
+     "type": "PrivateSeller",
+     "links": {
+      "infoPage": "/lst?atype=C&cid=60776110"
+     },
+     "phones": []
+    },
+    "appliedAdTier": "T10",
+    "adTier": "T10",
+    "isOcs": false,
+    "specialConditions": [],
+    "statistics": {
+     "leadsRange": "Zero"
+    },
+    "searchResultType": "Organic",
+    "searchResultSection": "Main",
+    "tracking": {
+     "firstRegistration": "01-2011",
+     "fuelType": "b",
+     "imageContent": "no-placeholder|0.3849377572346915",
+     "isSmyleEligible": "false",
+     "mileage": "148000",
+     "priceLabel": "toolow-price ",
+     "price": "2880",
+     "orderBucket": "unknown",
+     "modelTaxonomy": "[make_id:74, model_group_id:100099, variant_id:3919, generation_id:175, motortype_id:271, trim_id:260];"
+    },
+    "coverImageAttractiveness": 0.3849377572346915,
+    "vehicleDetails": [
+     {
+      "data": "148,000 km",
+      "iconName": "mileage_odometer",
+      "ariaLabel": "Mileage"
+     },
+     {
+      "data": "Manual",
+      "iconName": "gearbox",
+      "ariaLabel": "Gear"
+     },
+     {
+      "data": "01/2011",
+      "iconName": "calendar",
+      "ariaLabel": "First registration"
+     },
+     {
+      "data": "Gasoline",
+      "iconName": "gas_pump",
+      "ariaLabel": "Fuel type"
+     },
+     {
+      "data": "55 kW (75 hp)",
+      "iconName": "speedometer",
+      "ariaLabel": "Power"
+     }
+    ],
+    "wltpValues": [],
+    "trackingParameters": [
+     {
+      "key": "boost_level",
+      "value": "t10"
+     },
+     {
+      "key": "applied_boost_level",
+      "value": "t10"
+     },
+     {
+      "key": "relevance_adjustment",
+      "value": "organic"
+     },
+     {
+      "key": "boosting_product",
+      "value": "none"
+     }
+    ]
+   },
+   {
+    "id": "f72cdd83-5d61-4828-b1f0-43b4de435979",
+    "title": "Mercedes-Benz B 180",
+    "identifier": {
+     "legacyId": null,
+     "crossReferenceId": null
+    },
+    "images": [
+     "https://prod.pictures.autoscout24.net/listing-images/f72cdd83-5d61-4828-b1f0-43b4de435979_185a8aa0-82bf-4f10-945a-d92331eb114e.jpg/250x188.webp",
+     "https://prod.pictures.autoscout24.net/listing-images/f72cdd83-5d61-4828-b1f0-43b4de435979_664769aa-2e48-4ed0-8f41-dcb05660a1c8.jpg/250x188.webp"
+    ],
+    "ocsImagesA": [],
+    "isOfferNew": true,
+    "price": {
+     "priceFormatted": "€ 2,850",
+     "isVatLabelLegallyRequired": false,
+     "priceRaw": 2850,
+     "isConditionalPrice": false
+    },
+    "availableNow": true,
+    "availability": {
+     "fromDate": null,
+     "inDays": null
+    },
+    "superDeal": {
+     "oldPriceFormatted": "",
+     "isEligible": false
+    },
+    "url": "/offers/mercedes-benz-b-180-diesel-cat_ma47mo18608-f72cdd83-5d61-4828-b1f0-43b4de435979",
+    "vehicle": {
+     "articleType": "Car",
+     "type": "Car",
+     "make": "Mercedes-Benz",
+     "model": "B 180",
+     "modelGroup": "B-Class",
+     "variant": null,
+     "motorTypeName": "B 180",
+     "modelId": 18608,
+     "modelVersionInput": null,
+     "modelVersionCustom": null,
+     "subtitle": null,
+     "offerType": "U",
+     "transmission": "Automatic",
+     "fuel": "Diesel",
+     "mileageInKm": "34,000 km",
+     "engineDisplacementInCCM": "1,992 cc"
+    },
+    "location": {
+     "countryCode": "BE",
+     "zip": "1080",
+     "city": "Molenbeek-Saint-Jean"
+    },
+    "seller": {
+     "dealer": {},
+     "id": "20000002",
+     "type": "PrivateSeller",
+     "links": {
+      "infoPage": "/lst?atype=C&cid=30591218"
+     },
+     "phones": []
+    },
+    "appliedAdTier": "T10",
+    "adTier": "T10",
+    "isOcs": false,
+    "specialConditions": [],
+    "statistics": {
+     "leadsRange": "Zero"
+    },
+    "searchResultType": "Organic",
+    "searchResultSection": "Main",
+    "tracking": {
+     "firstRegistration": "06-2012",
+     "fuelType": "d",
+     "imageContent": "no-placeholder|0.3364672534941925",
+     "isSmyleEligible": "false",
+     "mileage": "34000",
+     "priceLabel": "toolow-price ",
+     "price": "2850",
+     "orderBucket": "unknown",
+     "modelTaxonomy": "[make_id:47, model_group_id:100055, variant_id:, generation_id:341, motortype_id:707, trim_id:480496];"
+    },
+    "coverImageAttractiveness": 0.3364672534941925,
+    "vehicleDetails": [
+     {
+      "data": "34,000 km",
+      "iconName": "mileage_odometer",
+      "ariaLabel": "Mileage"
+     },
+     {
+      "data": "Automatic",
+      "iconName": "gearbox",
+      "ariaLabel": "Gear"
+     },
+     {
+      "data": "06/2012",
+      "iconName": "calendar",
+      "ariaLabel": "First registration"
+     },
+     {
+      "data": "Diesel",
+      "iconName": "gas_pump",
+      "ariaLabel": "Fuel type"
+     },
+     {
+      "data": "80 kW (109 hp)",
+      "iconName": "speedometer",
+      "ariaLabel": "Power"
+     }
+    ],
+    "wltpValues": [],
+    "trackingParameters": [
+     {
+      "key": "boost_level",
+      "value": "t10"
+     },
+     {
+      "key": "applied_boost_level",
+      "value": "t10"
+     },
+     {
+      "key": "relevance_adjustment",
+      "value": "organic"
+     },
+     {
+      "key": "boosting_product",
+      "value": "none"
+     }
+    ]
+   },
+   {
+    "id": "2cfbb13c-614b-4da8-bc44-3fb63b4aac55",
+    "title": "Chevrolet Trans Sport",
+    "identifier": {
+     "legacyId": null,
+     "crossReferenceId": null
+    },
+    "images": [],
+    "ocsImagesA": [],
+    "isOfferNew": true,
+    "price": {
+     "priceFormatted": "€ 9,900",
+     "isVatLabelLegallyRequired": false,
+     "priceRaw": 9900,
+     "isConditionalPrice": false
+    },
+    "availableNow": true,
+    "availability": {
+     "fromDate": null,
+     "inDays": null
+    },
+    "superDeal": {
+     "oldPriceFormatted": "",
+     "isEligible": false
+    },
+    "url": "/offers/chevrolet-trans-sport-3-4i-v6-1sa-gasoline-cat_ma19mo15137-2cfbb13c-614b-4da8-bc44-3fb63b4aac55",
+    "vehicle": {
+     "articleType": "Car",
+     "type": "Car",
+     "make": "Chevrolet",
+     "model": "Trans Sport",
+     "modelGroup": "Trans Sport",
+     "variant": null,
+     "motorTypeName": null,
+     "modelId": 15137,
+     "modelVersionInput": "3.4i V6 (1SA)",
+     "modelVersionCustom": null,
+     "subtitle": null,
+     "offerType": "U",
+     "transmission": "Automatic",
+     "fuel": "Gasoline",
+     "mileageInKm": "60,000 km",
+     "engineDisplacementInCCM": "3,350 cc"
+    },
+    "location": {
+     "countryCode": "BE",
+     "zip": "9220",
+     "city": "Hamme"
+    },
+    "seller": {
+     "dealer": {},
+     "id": "20000003",
+     "type": "PrivateSeller",
+     "links": {
+      "infoPage": "/lst?atype=C&cid=48478726"
+     },
+     "phones": []
+    },
+    "appliedAdTier": "T10",
+    "adTier": "T10",
+    "isOcs": false,
+    "specialConditions": [],
+    "statistics": {
+     "leadsRange": "Zero"
+    },
+    "searchResultType": "Organic",
+    "searchResultSection": "Main",
+    "tracking": {
+     "firstRegistration": "01-1999",
+     "fuelType": "b",
+     "imageContent": "unknown|unknown",
+     "isSmyleEligible": "false",
+     "mileage": "60000",
+     "priceLabel": "unknown",
+     "price": "9900",
+     "orderBucket": "unknown",
+     "modelTaxonomy": "[make_id:19, model_group_id:200272, variant_id:, generation_id:2207, motortype_id:, trim_id:480072];"
+    },
+    "vehicleDetails": [
+     {
+      "data": "60,000 km",
+      "iconName": "mileage_odometer",
+      "ariaLabel": "Mileage"
+     },
+     {
+      "data": "Automatic",
+      "iconName": "gearbox",
+      "ariaLabel": "Gear"
+     },
+     {
+      "data": "01/1999",
+      "iconName": "calendar",
+      "ariaLabel": "First registration"
+     },
+     {
+      "data": "Gasoline",
+      "iconName": "gas_pump",
+      "ariaLabel": "Fuel type"
+     },
+     {
+      "data": "137 kW (186 hp)",
+      "iconName": "speedometer",
+      "ariaLabel": "Power"
+     }
+    ],
+    "wltpValues": [],
+    "trackingParameters": [
+     {
+      "key": "boost_level",
+      "value": "t10"
+     },
+     {
+      "key": "applied_boost_level",
+      "value": "t10"
+     },
+     {
+      "key": "relevance_adjustment",
+      "value": "organic"
+     },
+     {
+      "key": "boosting_product",
+      "value": "none"
+     }
+    ]
+   }
+  ],
+  "numberOfResults": 625,
+  "numberOfPages": 32
+ }
+}
