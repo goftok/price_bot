@@ -31,6 +31,11 @@ def raw(number: int, promoted: bool = False) -> dict:
     }
 
 
+class Promo(int):
+    """A promoted listing placed among a run's organic listings (seen live: an old DAGTOPPER between
+    the newest listings of the run on top)."""
+
+
 class Site:
     """The search endpoint: ``offset`` is rounded down to a multiple of ``limit`` (max 30)."""
 
@@ -41,7 +46,7 @@ class Site:
     def items(self) -> list[tuple[int, bool]]:
         out = []
         for promoted, organic in self.runs:
-            out += [(n, True) for n in promoted] + [(n, False) for n in organic]
+            out += [(n, True) for n in promoted] + [(int(n), isinstance(n, Promo)) for n in organic]
         return out
 
     def __call__(self, url: str) -> FakeResponse:
@@ -202,6 +207,20 @@ def test_daily_rollover_resurveys(store):
     assert [h.position for h in state.heads] == [5, site.position(300_100)]
 
 
+@pytest.mark.parametrize("run", [0, 1])
+def test_an_old_promoted_listing_among_the_newest_does_not_hide_the_listings_above_it(store, run):
+    site = make_site()
+    watcher, source = setup(store, site)
+    site.runs[run][1].insert(0, Promo(150))  # old id, between the newest listings
+    watcher.poll_once(now=1010)
+    for n in range(12):
+        site.publish(run, 300_000 + n)
+        watcher.poll_once(now=1020 + n)
+    assert sorted(sent(store)) == [f"m{300_000 + n}" for n in range(12)]
+    state = next(iter(source._states.values()))
+    assert [h.position for h in state.heads][run] == site.position(300_011)  # the run's head is its newest listing
+
+
 def test_new_listing_with_paid_promotion_is_found_by_the_promoted_window(store):
     site = make_site()
     watcher, source = setup(store, site, promoted_every=2)
@@ -349,9 +368,10 @@ def test_an_answer_missing_listings_loses_nothing(store, kind, bad_answers):
 
 def simulate(store, seed: int, polls: int = 400):
     """Random traffic: new listings in every run (most in the big one), bursts, deleted listings,
-    promoted blocks changing, now and then a new listing that is promoted right away, and answers
-    that are missing listings ("0 results", or only the run on top)."""
+    promoted blocks changing, now and then a new listing that is promoted right away or an old
+    promoted listing among the newest of a run, and answers that are missing listings."""
     rng = random.Random(seed)
+    promo_rng = random.Random(seed + 1_000)
     clock = 2_473_000_000
     # like the real list late in the day: a sparse run on top, the main run, and a small third one
     a = ([clock - 40_000 - i * 977 for i in range(20)], [clock - i * 2_100 for i in range(60)])
@@ -385,6 +405,9 @@ def simulate(store, seed: int, polls: int = 400):
                 block.pop(rng.randrange(len(block)))
             else:
                 block.insert(rng.randint(0, len(block)), clock - rng.randint(10_000, 200_000))
+        if promo_rng.random() < 0.02:  # an old promoted listing among the newest of a run
+            run = promo_rng.choice([0, 1])
+            site.runs[run][1].insert(promo_rng.randint(0, 3), Promo(clock - promo_rng.randint(50_000, 300_000)))
         if rng.random() < 0.05:
             blips.kind, blips.count = rng.choice(BLIPS), rng.choice([1, 1, 1, 2])
         site.requests.clear()

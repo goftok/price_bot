@@ -559,8 +559,11 @@ class TwoDehands(Source):
         anchor_ids = {listing_id for listing_id, _ in head.anchors}
         top, below = anchor, poll.entries[anchor].sort_key or 0
         position = anchor - 1
+        promoted_streak = False
         while position >= lower:
             if position not in poll.read:
+                if promoted_streak:
+                    break  # the promoted block in front of the run: not worth a request
                 self._cover(poll, state, max(lower, position - WINDOW_STEP + 1), position + 1)
                 if position not in poll.read:
                     break
@@ -568,10 +571,14 @@ class TwoDehands(Source):
             position -= 1
             if item is None or item.sort_key is None:
                 continue
-            if item.sort_key < below - JUMP_IDS:
-                break  # much older: the end of the run above, or the promoted block
             if item.promoted:
-                continue  # a promoted listing sorted among the new ones
+                # Not in the run's order: the block in front of the run, or now and then an old
+                # one among its newest listings. Look past it, as far as this poll has read.
+                promoted_streak = True
+                continue
+            promoted_streak = False
+            if item.sort_key < below - JUMP_IDS:
+                break  # much older: the end of the run above
             if item.id not in anchor_ids and poll.is_known(item):
                 break  # the end of the run above
             top, below = position + 1, item.sort_key
