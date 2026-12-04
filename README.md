@@ -30,7 +30,9 @@ comparison against **otomoto.pl** (Poland).
   newest-first lists one after the other (one small at the top, the main one starting around
   page 8 late in the day), and each gets new listings at its own start. The old bot only read the
   top, so it missed most listings. The bot now finds where each list starts and reads there, about
-  one request per list per poll (see `price_bot/sources/twodehands.py`).
+  one request per list per poll (see `price_bot/sources/twodehands.py`). Now and then 2dehands
+  answers with lists missing ("0 results", or only the small one on top) and a moment later
+  everything is back, so an answer with far fewer results than the last one is asked again first.
 * **Rate limits.** 2dehands blocks an address (HTTP 403) above roughly 100 requests per 5
   minutes. All requests to it go through one shared limiter (`RATE_LIMIT_2DEHANDS`); the audit
   only uses spare capacity. If it blocks the bot anyway (e.g. because other traffic shares the
@@ -93,7 +95,7 @@ poetry run python -m price_bot.audit      # uses the same .env / DATA_DIR as the
 ```
 
 It prints, per config, how many matching listings appeared since the bot started and how many
-were delivered, and lists any that weren't (`never_seen`, `pending`, `failed`) with links. The
+were delivered, and lists any that weren't (`never_seen`, `pending`, `failed`, `error`) with links. The
 exit code is non-zero if something was missed. On 2dehands it crawls "since yesterday", so a
 check in the morning also covers the evening before (`--today-only` for a quicker run). It
 reads slowly (10 requests a minute) so it can run next to the bot. The same report (over
