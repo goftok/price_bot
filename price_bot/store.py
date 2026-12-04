@@ -271,6 +271,17 @@ class Store:
             r["created_at"],
         )
 
+    def retarget_pending(self, subscription: str, chat_id: str, now: float) -> int:
+        """Send what is still pending for a subscription to its chat as configured now (the chat id
+        was changed or corrected). Returns how many messages moved."""
+        with self._tx() as c:
+            cur = c.execute(
+                "UPDATE deliveries SET chat_id = ?, attempts = 0, next_attempt_at = MIN(next_attempt_at, ?) "
+                "WHERE subscription = ? AND status = ? AND chat_id != ?",
+                (str(chat_id), now, subscription, PENDING, str(chat_id)),
+            )
+            return cur.rowcount
+
     def pending_chats(self) -> set[str]:
         return {
             r["chat_id"] for r in self._query("SELECT DISTINCT chat_id FROM deliveries WHERE status = ?", (PENDING,))

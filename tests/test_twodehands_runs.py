@@ -290,6 +290,19 @@ def test_sweep_discovers_a_run_the_survey_did_not_reach(store, monkeypatch):
     assert "m400100" in sent(store)
 
 
+def test_older_listings_beyond_the_first_survey_are_not_new(store, monkeypatch, caplog):
+    """Seen on the first start: the survey reads 15 of ~50 pages; the sweep then finds the listings
+    beyond them, which were online before the bot started."""
+    monkeypatch.setattr(twodehands, "SURVEY_PAGES", 2)
+    site = make_site(a_organic=10, b_organic=200)
+    watcher, source = setup(store, site, sweep_every=1)
+    new = [watcher.poll_once(now=1010 + i).new for i in range(8)]
+    assert sum(new) == 0 and sent(store) == []
+    assert "the sweep found new listings" not in caplog.text
+    site.publish(1, 300_000)
+    assert watcher.poll_once(now=1100).new == 1 and sent(store) == ["m300000"]
+
+
 def test_sweep_starts_over_when_the_list_got_shorter(store):
     site = make_site(a_organic=10, b_organic=80)
     watcher, source = setup(store, site, sweep_every=1)

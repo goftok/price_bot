@@ -305,6 +305,7 @@ class _State:
     sweep_page: int = 0
     sweep_context: Optional[list[int]] = None
     rolled_over: bool = False
+    floor: Optional[int] = None  # newest id of the first survey: older listings were online before
     trace: deque = field(default_factory=lambda: deque(maxlen=TRACE_POLLS))  # what the last polls did
 
 
@@ -520,6 +521,8 @@ class TwoDehands(Source):
                 break
         entries = sorted(poll.entries.items())
         state.heads = find_heads(entries)[:MAX_RUNS]
+        if state.floor is None:
+            state.floor = max((item.sort_key for _, item in entries if _organic(item)), default=None)
         # the sweep goes on with the pages the survey did not read
         state.sweep_context = None
         self._sweep_continues(state, entries, page_no + 1 if page.has_more else 0)
@@ -702,8 +705,12 @@ class TwoDehands(Source):
                 state.heads = sorted(state.heads + [head], key=lambda h: h.position)
         swept = [item for item in poll.scan.listings if item.id not in have]
         poll.scan.swept.update(item.id for item in swept)
+        # Listings older than the first survey were online before (the survey reads the first pages
+        # only): not missed.
         missed = [
-            f"{item.id}@{poll.position_of(item.id, 0)}" for item in swept if _organic(item) and not poll.is_known(item)
+            f"{item.id}@{poll.position_of(item.id, 0)}"
+            for item in swept
+            if _organic(item) and (item.sort_key or 0) > (state.floor or 0) and not poll.is_known(item)
         ]
         if missed and not found:
             log.warning("2dehands: the sweep found new listings the runs did not show: %s", ", ".join(missed))

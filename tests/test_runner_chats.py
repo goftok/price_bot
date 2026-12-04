@@ -1,0 +1,60 @@
+"""Startup: chat ids are checked with Telegram, and pending messages follow the configured chat."""
+
+from tests.conftest import make_listing
+from price_bot.runner import Bot
+from price_bot.settings import Settings
+from price_bot.store import MATCHED, Store
+from price_bot.telegram import Telegram
+
+KNOWN = {"-1001867633636", "-1002574788425", "555"}
+
+
+def fake_resolve(self, chat_id):
+    if chat_id in KNOWN:
+        return chat_id, None
+    candidate = "-100" + chat_id.lstrip("-")
+    if candidate in KNOWN:
+        return candidate, f"Telegram knows this chat as {candidate}"
+    return chat_id, "Telegram says: Bad Request: chat not found"
+
+
+def settings(tmp_path, monkeypatch, **env):
+    monkeypatch.setattr(Telegram, "resolve_chat", fake_resolve)
+    sent = []
+    monkeypatch.setattr(Telegram, "send_text", lambda self, chat, text, html=False: sent.append((chat, text)))
+    values = {"BOT_TOKEN": "T", "CONFIG_TO_USE": "all", "DATA_DIR": str(tmp_path), "DRY_RUN": "0", **env}
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    return Settings.from_env(), sent
+
+
+def test_chat_ids_without_the_prefix_are_corrected_and_reported(tmp_path, monkeypatch):
+    cfg, sent = settings(tmp_path, monkeypatch, CHAT_ID4="-1867633636", CHAT_ID5="-2574788425", ADMIN_CHAT_ID="555")
+    bot = Bot(cfg)
+    assert {s.name: s.chat_id for s in bot.subscriptions.values()} == {
+        "cars_autoscout24_1": "-1001867633636",
+        "cars_autoscout24_2": "-1002574788425",
+        "cars_2dehands_4": "-1001867633636",
+        "cars_2dehands_5": "-1002574788425",
+    }
+    assert sorted(s.chat_id for s in bot.senders) == ["-1001867633636", "-1002574788425"]
+    (admin, text), = sent
+    assert admin == "555" and "Set CHAT_ID4=-1001867633636" in text and "Set CHAT_ID5=-1002574788425" in text
+
+
+def test_messages_queued_for_a_wrong_chat_go_to_the_right_one_after_a_restart(tmp_path, monkeypatch):
+    store = Store(tmp_path / "price_bot.sqlite3")
+    store.register_search("k", "2dehands", {}, [{"name": "cars_2dehands_4"}])
+    store.record_listing("k", make_listing("m1", 1), 1000, MATCHED, {}, [("cars_2dehands_4", "-1867633636")])
+    store.close()
+    cfg, _ = settings(tmp_path, monkeypatch, CHAT_ID4="-1001867633636", CHAT_ID5="-1002574788425")
+    bot = Bot(cfg)
+    assert bot.store.pending_chats() == {"-1001867633636"}
+    assert "-1867633636" not in {s.chat_id for s in bot.senders}
+
+
+def test_an_unknown_chat_is_reported_and_kept(tmp_path, monkeypatch, caplog):
+    cfg, _ = settings(tmp_path, monkeypatch, CHAT_ID4="-42", CHAT_ID5="-1002574788425")
+    bot = Bot(cfg)
+    assert bot.subscriptions["cars_2dehands_4"].chat_id == "-42"
+    assert "CHAT_ID4=-42: Telegram says: Bad Request: chat not found" in caplog.text

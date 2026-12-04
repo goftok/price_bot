@@ -111,3 +111,17 @@ def test_telegram_payload_drops_half_emoji():
         "reply_markup": {"inline_keyboard": [[{"text": "b"}]]},
         "n": 1,
     }
+
+
+def test_pending_messages_follow_a_corrected_chat_id(store):
+    from price_bot.store import MATCHED
+
+    store.register_search("k", "2dehands", {}, [{"name": "cheap"}])
+    for n in (1, 2):
+        store.record_listing("k", make_listing(f"m{n}", n), 1000, MATCHED, {}, [("cheap", "-1867633636")])
+    first = store.next_pending("-1867633636", 2000)
+    store.mark_sent(first.id, 1, 2000)  # sent before the change: stays where it is
+    assert store.retarget_pending("cheap", "-1001867633636", 3000) == 1
+    assert store.pending_chats() == {"-1001867633636"}
+    moved = store.next_pending("-1001867633636", 3000)
+    assert moved.listing.id == "m2" and moved.attempts == 0

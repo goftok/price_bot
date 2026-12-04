@@ -73,6 +73,11 @@ Complete rewrite as the `price_bot` package.
   again; only an answer that persists for about a minute (the daily reset) is believed. Before,
   the bot lost track of the main list and had to survey it again (16 requests).
 
+- Telegram: a chat id without the "-100" that groups and channels need (Telegram Web shows ids
+  without it) made every message fail with "chat not found". The bot now checks each chat id at
+  start, uses the "-100" form if that is the one Telegram knows, and reports it to `ADMIN_CHAT_ID`.
+  Messages queued for a chat id that was then corrected are moved to the corrected chat.
+
 ### Added
 - Persistent state (SQLite): seen listings, delivery outbox with retries, catch-up after restarts.
 - Hourly self-audit that crawls each search completely and reports undelivered listings to

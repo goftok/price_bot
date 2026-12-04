@@ -171,3 +171,29 @@ def test_dry_run_sends_nothing():
     assert tg.send_listing("1", MSG) < 0
     with pytest.raises(ValueError):
         Telegram(None)
+
+
+CHAT_OK = (200, {"ok": True, "result": {"id": -1001867633636, "type": "supergroup"}})
+
+
+def test_resolve_chat_keeps_a_good_id():
+    tg = client([CHAT_OK])
+    assert tg.resolve_chat("-1001867633636") == ("-1001867633636", None)
+
+
+def test_resolve_chat_adds_the_prefix_telegram_web_leaves_out():
+    tg = client([err(400, "Bad Request: chat not found"), CHAT_OK])
+    chat, problem = tg.resolve_chat("-1867633636")
+    assert chat == "-1001867633636" and "-1001867633636" in problem
+    assert [payload["chat_id"] for _, payload in tg.session.calls] == ["-1867633636", "-1001867633636"]
+
+
+def test_resolve_chat_explains_an_unknown_chat():
+    tg = client([err(400, "Bad Request: chat not found"), err(400, "Bad Request: chat not found")])
+    chat, problem = tg.resolve_chat("-1867633636")
+    assert chat == "-1867633636" and "chat not found" in problem and "member" in problem
+
+
+def test_resolve_chat_does_not_judge_when_telegram_is_down():
+    tg = client([(502, {"ok": False, "error_code": 502, "description": "Bad Gateway"})])
+    assert tg.resolve_chat("-1867633636") == ("-1867633636", None)
