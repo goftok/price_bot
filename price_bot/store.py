@@ -323,6 +323,9 @@ class Store:
                 (at, subscription, expected, delivered, json.dumps(problems, ensure_ascii=False)),
             )
 
+    def audits_since(self, since: float) -> list[sqlite3.Row]:
+        return self._query("SELECT * FROM audits WHERE ran_at >= ? ORDER BY ran_at, id", (since,))
+
     def kv_get(self, key: str, max_age: Optional[float] = None) -> Optional[str]:
         rows = self._query("SELECT value, updated_at FROM kv WHERE key = ?", (key,))
         if not rows:

@@ -76,7 +76,8 @@ Complete rewrite as the `price_bot` package.
 ### Added
 - Persistent state (SQLite): seen listings, delivery outbox with retries, catch-up after restarts.
 - Hourly self-audit that crawls each search completely and reports undelivered listings to
-  `ADMIN_CHAT_ID`; `python -m price_bot.audit` to run it on demand.
+  `ADMIN_CHAT_ID`; `python -m price_bot.audit` to run it on demand, `--history 12` to print the
+  bot's own reports of the night (no requests to the sites).
 - Alerts to `ADMIN_CHAT_ID` when a site keeps failing or Telegram keeps rejecting messages.
 - `CONFIG_TO_USE=all` (or a comma-separated list) runs several configs in one process; configs
   with the same search share one poller.

@@ -13,7 +13,8 @@ it checks the delivery outbox.
 
 The bot runs it every ``AUDIT_INTERVAL_MIN`` over "today" and reports to ``ADMIN_CHAT_ID``.
 Run it by hand with ``python -m price_bot.audit``: it then crawls "since yesterday" on 2dehands, so
-a check in the morning also covers the evening before.
+a check in the morning also covers the evening before. ``--history 12`` instead prints the reports
+the bot itself made in the last 12 hours, without any request to the sites.
 """
 
 from __future__ import annotations
@@ -37,7 +38,9 @@ log = logging.getLogger(__name__)
 
 STUCK_AFTER_S = 15 * 60
 TWODEHANDS_HOST = "www.2dehands.be"
-CLI_RATE_PER_MIN = 10
+CLI_RATE_PER_MIN = 5  # next to the bot's own requests from the same address (2dehands blocks ~20/min)
+AUDIT_FAILED = "audit_failed"
+STOPPED = "stopped before the re-check"
 # The audit shares the sites' rate limits with the watchers, so it crawls slowly (and only uses
 # spare capacity where a per-host limit is set).
 AUDIT_REQUEST_INTERVAL_S = 2.0
@@ -198,9 +201,12 @@ def audit_search(
             unseen,
             recheck_s / 60,
         )
-        if not wait(recheck_s):
-            checked_at = time.time() if now is None else now + recheck_s
-            results = _check(store, search, candidates, len(listings), window, checked_at)
+        if wait(recheck_s):  # the bot is stopping: the result is not final, report nothing
+            for r in results:
+                r.error = STOPPED
+            return results
+        checked_at = time.time() if now is None else now + recheck_s
+        results = _check(store, search, candidates, len(listings), window, checked_at)
     return results
 
 
@@ -283,10 +289,10 @@ def run_audit(
             log.warning("audit of %s failed: %s", search.key, exc)
             search_results = [AuditResult(s.name, error=f"{type(exc).__name__}: {exc}") for s in search.subscriptions]
         for r in search_results:
-            if not r.error:
-                store.record_audit(
-                    time.time(), r.subscription, r.expected, r.delivered, [p.to_dict() for p in r.problems]
-                )
+            if r.error == STOPPED:
+                continue
+            problems = [{"kind": AUDIT_FAILED, "detail": r.error}] if r.error else [p.to_dict() for p in r.problems]
+            store.record_audit(time.time(), r.subscription, r.expected, r.delivered, problems)
         results.extend(search_results)
     return results
 
@@ -300,6 +306,41 @@ def format_report(results: list[AuditResult], max_problems: int = 10) -> str:
         if len(r.problems) > max_problems:
             lines.append(f"   … and {len(r.problems) - max_problems} more")
     return "\n".join(lines)
+
+
+def print_history(store: Store, hours: float) -> int:
+    """The reports the bot made itself (no requests to the sites), and which of the listings they
+    reported are still not delivered now."""
+    rows = store.audits_since(time.time() - hours * 3600)
+    if not rows:
+        print(f"No audit in the last {hours:g} hours. Is this the bot's DATA_DIR, and AUDIT_INTERVAL_MIN > 0?")
+        return 1
+    reported: dict[tuple[str, str], dict] = {}
+    failures = 0
+    for row in rows:
+        when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(row["ran_at"]))
+        problems = json.loads(row["problems_json"] or "[]")
+        failed = [p for p in problems if p.get("kind") == AUDIT_FAILED]
+        if failed:
+            failures += 1
+            print(f"{when}  ⚠️ {row['subscription']}: audit failed: {failed[0].get('detail', '')}")
+            continue
+        icon = "✅" if not problems else "❌"
+        extra = f", {len(problems)} not delivered" if problems else ""
+        print(f"{when}  {icon} {row['subscription']}: {row['delivered']}/{row['expected']} delivered{extra}")
+        for p in problems:
+            reported[(row["subscription"], p["listing_id"])] = p
+    still = []
+    for (sub, listing_id), p in reported.items():
+        delivery = store.deliveries_for(sub).get(listing_id)
+        if delivery is None or delivery["status"] != SENT:
+            still.append(f"  {sub}: {p.get('kind')}: €{p.get('price')} {(p.get('title') or '')[:50]} {p.get('url')}")
+    print(
+        f"\n{len(rows) - failures} report(s), {failures} failed audit(s); "
+        f"{len(reported)} listing(s) reported as not delivered, {len(still)} of them still not delivered now"
+    )
+    print("\n".join(still))
+    return 0 if not still else 1
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -318,13 +359,21 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=RECHECK_S / 60,
         help="if the bot has not seen some listings yet, check them again after this many minutes (0: don't)",
     )
+    parser.add_argument(
+        "--history",
+        type=float,
+        metavar="HOURS",
+        help="print the reports the bot made itself in the last HOURS hours (no requests to the sites)",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = Settings.from_env()
+    store = Store(args.db or settings.data_dir / "price_bot.sqlite3")
+    if args.history is not None:
+        return print_history(store, args.history)
     # Gentle: the bot may be polling from the same address.
     set_host_limit(TWODEHANDS_HOST, CLI_RATE_PER_MIN, burst=2)
-    store = Store(args.db or settings.data_dir / "price_bot.sqlite3")
     subscriptions = {s.name: s for s, _cfg in build_subscriptions(settings, dry_run_ok=True)}
     results = run_audit(
         store, watched_searches(store, subscriptions), wide=not args.today_only, recheck_s=args.recheck_min * 60

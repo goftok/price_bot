@@ -182,6 +182,8 @@ class Bot:
                 results = run_audit(
                     self.store, watched_searches(self.store, self.subscriptions), recheck_s=RECHECK_S, wait=stop.wait
                 )
+                if stop.is_set():
+                    return  # cut short: not a report
                 report = format_report(results)
                 log.info("%s", report)
                 if not all(r.ok for r in results) or not self.settings.admin_chat_id:

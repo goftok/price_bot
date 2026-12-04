@@ -94,17 +94,26 @@ variable holding the chat id.
 
 ## Checking that everything was delivered
 
+The bot checks itself every `AUDIT_INTERVAL_MIN` (default 60): it crawls each search completely,
+independently of how it found the listings, and compares every matching listing with what was
+delivered. The report goes to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 415/415 delivered`, or
+lists each listing that did not reach the chat (`never_seen`, `pending`, `failed`, `error`) with
+its link. A listing the bot has not seen yet is checked again 5 minutes later before it is
+reported, since the bot may still be finding it.
+
+In the morning, print the night's reports (no requests to the sites, so it is instant and safe
+next to the running bot):
+
 ```shell
-poetry run python -m price_bot.audit      # uses the same .env / DATA_DIR as the bot
+poetry run python -m price_bot.audit --history 12    # uses the same .env / DATA_DIR as the bot
 ```
 
-It prints, per config, how many matching listings appeared since the bot started and how many
-were delivered, and lists any that weren't (`never_seen`, `pending`, `failed`, `error`) with links. A
-listing the bot has not seen yet is checked again 5 minutes later before it is reported, since the
-bot may still be finding it (`--recheck-min`). The exit code is non-zero if something was missed. On 2dehands it crawls "since yesterday", so a
-check in the morning also covers the evening before (`--today-only` for a quicker run). It
-reads slowly (10 requests a minute) so it can run next to the bot. The same report (over
-"today") is sent to `ADMIN_CHAT_ID` every `AUDIT_INTERVAL_MIN`.
+It lists every report of the last 12 hours, then the listings any of them reported as not
+delivered and which of those are still not delivered now (exit code 1 if any).
+
+To check again from scratch, run it without `--history`: it crawls the sites itself (on 2dehands
+"since yesterday", so the evening before is covered too; `--today-only` for a quicker run). It
+reads slowly (5 requests a minute) so that, next to the bot, 2dehands does not block the address.
 
 ## Tests
 

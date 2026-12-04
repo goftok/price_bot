@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from tests.conftest import ScriptedSource, make_listing
@@ -132,3 +134,34 @@ def test_audit_asks_again_for_a_page_the_site_got_wrong(store, monkeypatch, kind
     monkeypatch.setattr(source, "fetch_page", flaky)
     (result,) = audit_search(store, WatchedSearch("k", "fake", {}, [CHEAP]), source, now=2000)
     assert result.ok and (result.expected, result.delivered) == (1, 1)
+
+
+def test_audit_history_lists_reports_and_what_is_still_missing(store, capsys):
+    from price_bot.audit import AUDIT_FAILED, print_history
+
+    now = time.time()
+    store.record_audit(now - 7200, "cheap", 3, 3, [])
+    store.record_audit(now - 3600, "cheap", 0, 0, [{"kind": AUDIT_FAILED, "detail": "FetchError: HTTP 403"}])
+    lost = {"kind": "never_seen", "listing_id": "m9", "title": "Lost car", "url": "https://x/m9", "price": 900}
+    store.record_audit(now - 60, "cheap", 4, 3, [lost])
+    assert print_history(store, hours=3) == 1
+    out = capsys.readouterr().out
+    assert "✅ cheap: 3/3 delivered" in out and "audit failed: FetchError: HTTP 403" in out
+    assert "❌ cheap: 3/4 delivered, 1 not delivered" in out
+    assert "1 of them still not delivered now" in out and "https://x/m9" in out
+
+
+def test_an_audit_cut_short_by_a_stop_is_not_recorded(store):
+    from price_bot.audit import run_audit
+
+    source = ScriptedSource(monotonic=False)
+    base = [make_listing("b"), make_listing("a")]
+    run_bot(store, source, [base, [make_listing("c")] + base])
+    source.listings = [make_listing("c"), make_listing("lost")] + base
+    searches = [WatchedSearch("k", "fake", {}, [CHEAP])]
+    SOURCES["fake"] = lambda http: source
+    try:
+        results = run_audit(store, searches, now=2000, recheck_s=300, wait=lambda s: True)
+    finally:
+        del SOURCES["fake"]
+    assert results[0].error and store.audits_since(0) == []
