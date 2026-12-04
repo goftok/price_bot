@@ -89,3 +89,25 @@ def test_kv_cache(store):
     store.kv_set("x", "1")
     assert store.kv_get("x") == "1"
     assert store.kv_get("x", max_age=-1) is None
+
+
+def test_half_an_emoji_is_dropped_so_the_listing_can_be_stored(store):
+    # 2dehands cut a description in the middle of an emoji: JSON "\ud83d" without its other half
+    import json
+
+    raw = json.loads('{"title": "Golf \\ud83d", "description": "nette auto \\ud83d\\ude97 \\ude97"}')
+    listing = Listing("2dehands", "m1", "https://x/m1", raw["title"], description=raw["description"])
+    assert (listing.title, listing.description) == ("Golf ", "nette auto 🚗 ")
+    store.register_search("k", "2dehands", {}, [{"name": "s"}])
+    store.record_listing("k", listing, 1.0, MATCHED, {"s": "matched"}, [("s", "chat")])
+    assert store.next_pending("chat", now=2.0).listing.description == "nette auto 🚗 "
+
+
+def test_telegram_payload_drops_half_emoji():
+    from price_bot.telegram import _clean
+
+    assert _clean({"text": "a\ud83d", "reply_markup": {"inline_keyboard": [[{"text": "\ude97b"}]]}, "n": 1}) == {
+        "text": "a",
+        "reply_markup": {"inline_keyboard": [[{"text": "b"}]]},
+        "n": 1,
+    }

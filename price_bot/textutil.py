@@ -8,6 +8,13 @@ from typing import Optional
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _TAG_RE = re.compile(r"<[^>]+>")
+_SURROGATES_RE = re.compile("[\ud800-\udfff]")
+
+
+def strip_surrogates(value: str) -> str:
+    """Drop halves of emoji left by text cut in the middle of one (lone surrogates, e.g. "\\ud83d" in
+    JSON): they can't be encoded as UTF-8."""
+    return _SURROGATES_RE.sub("", value) if _SURROGATES_RE.search(value) else value
 
 
 def strip_accents(value: str) -> str:

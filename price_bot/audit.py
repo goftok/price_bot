@@ -29,7 +29,7 @@ from price_bot.http import HttpClient, set_host_limit
 from price_bot.models import Listing, Subscription
 from price_bot.sources import SOURCES
 from price_bot.sources.base import Source
-from price_bot.store import BASELINE, BELOW_FLOOR, FAILED, PENDING, SENT, Store
+from price_bot.store import BASELINE, BELOW_FLOOR, ERROR, FAILED, PENDING, SENT, Store
 from price_bot.watcher import LATE_KEY
 
 log = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ AUDIT_REQUEST_INTERVAL_S = 2.0
 
 @dataclass
 class Problem:
-    kind: str  # "never_seen" | "not_queued" | "pending" | "failed"
+    kind: str  # "never_seen" | "pending" | "failed" | "error"
     listing_id: str
     title: str
     url: str
@@ -204,6 +204,9 @@ def audit_search(
             elif row is None:
                 result.expected += 1
                 problem.kind, problem.detail = "never_seen", "the watcher never saw this listing"
+            elif row["outcome"] == ERROR:
+                result.expected += 1
+                problem.kind, problem.detail = "error", json.loads(row["detail"] or "{}").get("error", "")
             else:
                 # Seen, but did not match this subscription at the time (e.g. the price was lowered later).
                 result.changed += 1

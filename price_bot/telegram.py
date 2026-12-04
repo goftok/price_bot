@@ -16,6 +16,7 @@ from typing import Any, Optional
 import requests
 
 from price_bot.messages import OutgoingMessage
+from price_bot.textutil import strip_surrogates
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +70,17 @@ class PermanentError(TelegramError):
     pass
 
 
+def _clean(value: Any) -> Any:
+    """The payload without text Telegram can't decode (see ``strip_surrogates``)."""
+    if isinstance(value, str):
+        return strip_surrogates(value)
+    if isinstance(value, dict):
+        return {k: _clean(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clean(v) for v in value]
+    return value
+
+
 class Telegram:
     def __init__(self, token: Optional[str], dry_run: bool = False, timeout: tuple[float, float] = (5, 30)):
         if not token and not dry_run:
@@ -84,7 +96,7 @@ class Telegram:
     def call(self, method: str, payload: dict[str, Any]) -> Any:
         url = API_URL.format(token=self.token, method=method)
         try:
-            response = self.session.post(url, json=payload, timeout=self.timeout)
+            response = self.session.post(url, json=_clean(payload), timeout=self.timeout)
         except requests.RequestException as exc:
             raise RetryLater(5, f"network error: {type(exc).__name__}") from None
         try:

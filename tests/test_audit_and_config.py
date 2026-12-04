@@ -5,6 +5,7 @@ from price_bot import config
 from price_bot.audit import audit_search, format_report, WatchedSearch
 from price_bot.models import Filters, Subscription, search_key
 from price_bot.sources import SOURCES
+from price_bot.store import ERROR
 from price_bot.watcher import Watcher
 
 CHEAP = Subscription("cheap", "c4", Filters(max_price=12000))
@@ -41,6 +42,17 @@ def test_audit_finds_listing_the_watcher_never_saw(store):
     assert result.expected == 2 and result.delivered == 1
     assert [(p.kind, p.listing_id) for p in result.problems] == [("never_seen", "m4")]  # m3 does not match: ignored
     assert "❌" in format_report([result])
+
+
+def test_audit_reports_a_listing_that_could_not_be_processed(store):
+    base = [make_listing("m2", 2), make_listing("m1", 1)]
+    source = ScriptedSource()
+    run_bot(store, source, [base])
+    bare = make_listing("m3", 3)
+    store.record_listing("k", bare, 1001, ERROR, {"error": "ValueError: boom"})
+    source.listings = [make_listing("m4", 4), bare] + base
+    (result,) = audit_search(store, WatchedSearch("k", "fake", {}, [CHEAP]), source, now=2000)
+    assert [(p.kind, p.listing_id, p.detail) for p in result.problems] == [("error", "m3", "ValueError: boom")]
 
 
 def test_audit_ignores_listings_newer_than_the_bot_has_seen(store):

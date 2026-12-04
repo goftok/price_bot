@@ -82,6 +82,7 @@ BASELINE = "baseline"  # present when the bot (re)started: never sent
 BELOW_FLOOR = "below_floor"  # older than the baseline (2dehands id floor): never sent
 MATCHED = "matched"  # matched at least one subscription: queued for delivery
 FILTERED = "filtered"  # matched no subscription
+ERROR = "error"  # could not be processed (see seen.detail); the audit reports it
 
 PENDING, SENT, FAILED = "pending", "sent", "failed"
 

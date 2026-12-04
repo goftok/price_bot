@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from price_bot.textutil import haversine_km, slugify
+from price_bot.textutil import haversine_km, slugify, strip_surrogates
 
 
 @dataclass
@@ -44,6 +44,13 @@ class Listing:
     promoted: bool = False
     # Monotonic numeric id when the site has one (2dehands); used for ordering and the baseline floor.
     sort_key: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        # SQLite and Telegram refuse text that can't be encoded as UTF-8.
+        for f in dataclasses.fields(self):
+            value = getattr(self, f.name)
+            if isinstance(value, str):
+                setattr(self, f.name, strip_surrogates(value))
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)

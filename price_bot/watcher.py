@@ -27,7 +27,8 @@ from typing import Optional
 from price_bot.http import FetchError
 from price_bot.models import Listing, Subscription
 from price_bot.sources.base import Source, SourceError
-from price_bot.store import BELOW_FLOOR, FILTERED, MATCHED, Store
+from price_bot.store import BELOW_FLOOR, ERROR, FILTERED, MATCHED, Store
+from price_bot.textutil import strip_surrogates
 
 log = logging.getLogger(__name__)
 
@@ -172,7 +173,11 @@ class Watcher:
         for listing in fresh:
             result.new += 1
             late = listing.id in scan.swept
-            queued = self._process(listing, now, state.floor_id, late=late)
+            try:
+                queued = self._process(listing, now, state.floor_id, late=late)
+            except Exception as exc:
+                self._skip(listing, now, exc)
+                continue
             result.queued += queued
             if late and queued:
                 result.late += 1
@@ -209,6 +214,19 @@ class Watcher:
                     f"ℹ️ {self.name}: bot was offline for {gap:.0f} min; listings from that time were skipped"
                 )
         return PollResult(pages=scan.pages, listings=len(listings), baseline=True)
+
+    def _skip(self, listing: Listing, now: float, exc: Exception) -> None:
+        """A listing that can't be processed must not hold up the others: it would fail again on
+        every poll. It is recorded as an error, so it is not retried forever and the audit lists it."""
+        error = strip_surrogates(f"{type(exc).__name__}: {exc}")[:300]
+        log.error("%s: could not process %s (%s): %s", self.name, listing.id, listing.url, error, exc_info=exc)
+        if self.alerter:
+            self.alerter.alert(f"listing-error:{self.key}", f"⚠️ {self.name}: could not process {listing.url}: {error}")
+        try:
+            bare = Listing(listing.source, listing.id, listing.url, "", sort_key=listing.sort_key)
+            self.store.record_listing(self.key, bare, now, ERROR, {"error": error})
+        except Exception:
+            log.exception("%s: could not record %s either", self.name, listing.id)
 
     def _process(self, listing: Listing, now: float, floor: Optional[int], late: bool = False) -> int:
         if floor is not None and listing.sort_key is not None and listing.sort_key <= floor:

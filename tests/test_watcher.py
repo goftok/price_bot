@@ -4,7 +4,7 @@ import pytest
 
 from tests.conftest import ScriptedSource, make_listing
 from price_bot.models import Filters, Subscription
-from price_bot.store import BASELINE, BELOW_FLOOR, FILTERED, MATCHED
+from price_bot.store import BASELINE, BELOW_FLOOR, ERROR, FILTERED, MATCHED
 from price_bot.watcher import Watcher
 
 CHEAP = Subscription("cheap", "chat-4", Filters(max_price=12000))
@@ -199,3 +199,27 @@ def test_pages_of_promoted_listings_do_not_stop_the_scan(store):
     result = watcher.poll_once(now=1010)
     assert result.pages == 6  # 5 pages of promoted listings, then the page with m4 and the known m3
     assert [d.listing.id for d in pending(store, "chat-4")] == ["m4"]
+
+
+def test_a_listing_that_cannot_be_stored_does_not_hold_up_the_others(store, monkeypatch):
+    source = ScriptedSource([make_listing("m1", 1)])
+    watcher = make_watcher(store, source)
+    watcher.poll_once(now=1000)
+    source.listings = [make_listing("m4", 4), make_listing("m3", 3), make_listing("m2", 2)] + source.listings
+    record = store.record_listing
+
+    def flaky(key, listing, *args, **kw):
+        if listing.id == "m3" and args[1] != ERROR:
+            raise ValueError("cannot store this one")
+        return record(key, listing, *args, **kw)
+
+    monkeypatch.setattr(store, "record_listing", flaky)
+    alerts = []
+    watcher.alerter = type("A", (), {"alert": lambda self, topic, text: alerts.append(text)})()
+    for now in (1010, 1020):  # the second poll does not try it again
+        result = watcher.poll_once(now=now)
+    assert [d.listing.id for d in pending(store, "chat-4")] == ["m2", "m4"]
+    row = store.seen_rows("k")["m3"]
+    assert row["outcome"] == ERROR and "cannot store this one" in row["detail"]
+    assert len(alerts) == 1 and "cannot store this one" in alerts[0]
+    assert result.new == 0
