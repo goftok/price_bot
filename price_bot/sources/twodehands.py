@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import urlencode
@@ -73,6 +74,7 @@ AFTER_ANCHOR = 8  # positions read past the newest known listing of a run
 MIN_LIMIT = 10  # smallest page size we ask for when aligning a request on a run head
 SURVEY_PAGES = 15  # the main run starts around page 8 at the end of the day
 MAX_RUNS = 6
+TRACE_POLLS = 20  # polls remembered, logged when the sweep finds something the runs did not show
 # An answer whose listings stop more than this many positions before the end of the list, or with
 # this many fewer results than the last one (and over 10% fewer), is asked again: in a few seconds
 # the list loses a handful of deleted listings, not more.
@@ -215,6 +217,7 @@ class RunHead:
     promoted_before: int = 0  # promoted listings right in front of it
     anchors: list[tuple[str, int]] = field(default_factory=list)  # (id, position) of its newest organic listings
     misses: int = 0  # sweeps over this position that did not see a run start
+    last: str = ""  # how the last poll found it, for the trace
 
 
 def _organic(item: Listing) -> bool:
@@ -271,6 +274,7 @@ class _Poll:
     entries: dict[int, Listing] = field(default_factory=dict)
     where: dict[str, list[int]] = field(default_factory=dict)
     requests: int = 0
+    reads: list[tuple[int, int, int]] = field(default_factory=list)  # (offset, limit, listings) per request
     _known: dict[str, bool] = field(default_factory=dict)
 
     def add(self, page: Page) -> None:
@@ -301,6 +305,7 @@ class _State:
     sweep_page: int = 0
     sweep_context: Optional[list[int]] = None
     rolled_over: bool = False
+    trace: deque = field(default_factory=lambda: deque(maxlen=TRACE_POLLS))  # what the last polls did
 
 
 class TrackingLost(Exception):
@@ -437,6 +442,7 @@ class TwoDehands(Source):
 
     def _get(self, poll: _Poll, state: _State, offset: int, limit: int) -> Page:
         page = self._fetch(poll.query, offset, limit)
+        poll.reads.append((offset, limit, page.raw_count))
         poll.requests += 1
         poll.scan.pages += 1
         poll.scan.add(page.listings)
@@ -494,11 +500,12 @@ class TwoDehands(Source):
                     self._survey(poll, state)
             if state.polls % self.sweep_every == 0:
                 self._sweep(poll, state)
-        except (FetchError, SourceError):
+        except Exception as exc:
+            if not isinstance(exc, (FetchError, SourceError)):
+                state.surveyed = False  # whatever went wrong, start from a fresh survey next time
+            self._record(poll, state, f"failed: {type(exc).__name__}")
             raise
-        except Exception:
-            state.surveyed = False  # whatever went wrong, start from a fresh survey next time
-            raise
+        self._record(poll, state, f"{len(poll.scan.listings)} listings")
         if key not in self._doubtful:
             self._doubted.pop(key, None)  # a poll with only good answers
         return poll.scan
@@ -585,12 +592,15 @@ class TwoDehands(Source):
         top, below = anchor, poll.entries[anchor].sort_key or 0
         position = anchor - 1
         promoted_streak = False
+        stop = "top of the list"
         while position >= lower:
             if position not in poll.read:
                 if promoted_streak:
+                    stop = f"promoted block, unread at {position}"
                     break  # the promoted block in front of the run: not worth a request
                 self._cover(poll, state, max(lower, position - WINDOW_STEP + 1), position + 1)
                 if position not in poll.read:
+                    stop = f"unread at {position}"
                     break
             item = poll.entries.get(position)
             position -= 1
@@ -603,10 +613,13 @@ class TwoDehands(Source):
                 continue
             promoted_streak = False
             if item.sort_key < below - JUMP_IDS:
+                stop = f"older {item.id} at {position + 1}"
                 break  # much older: the end of the run above
             if item.id not in anchor_ids and poll.is_known(item):
+                stop = f"known {item.id} at {position + 1}"
                 break  # the end of the run above
             top, below = position + 1, item.sort_key
+        head.last = f"{poll.entries[anchor].id}@{anchor} up to {top}, stopped: {stop}"
 
         # 3. The promoted block in front of the run (now and then: new listings that were
         #    promoted right away can be there), and a few positions past the anchor (listings
@@ -628,6 +641,16 @@ class TwoDehands(Source):
             end += 1
         head.anchors = _anchors(self._entries(poll, top, end), top) or head.anchors
         return anchor - anchor_before
+
+    @staticmethod
+    def _record(poll: _Poll, state: _State, outcome: str) -> None:
+        heads = " | ".join(f"{h.position}: {h.last}" for h in state.heads) or "-"
+        reads = " ".join(f"{o}+{n}/{lim}" for o, lim, n in poll.reads)
+        state.trace.append(f"poll {state.polls}: {outcome}; runs {heads}; read {reads}")
+
+    @staticmethod
+    def _log_trace(state: _State) -> None:
+        log.warning("2dehands: the last polls:\n  %s", "\n  ".join(state.trace))
 
     @staticmethod
     def _read_so_far(poll: _Poll, state: _State) -> str:
@@ -671,8 +694,16 @@ class TwoDehands(Source):
                 if self._organic_before(entries, head.position) < JUMP_WINDOW and not self._confirm(poll, state, head):
                     continue
                 log.warning("2dehands: sweep found a run starting at position %d; following it", head.position)
+                self._log_trace(state)
                 state.heads = sorted(state.heads + [head], key=lambda h: h.position)
-        poll.scan.swept.update(item.id for item in poll.scan.listings if item.id not in have)
+        swept = [item for item in poll.scan.listings if item.id not in have]
+        poll.scan.swept.update(item.id for item in swept)
+        missed = [
+            f"{item.id}@{poll.position_of(item.id, 0)}" for item in swept if _organic(item) and not poll.is_known(item)
+        ]
+        if missed and not found:
+            log.warning("2dehands: the sweep found new listings the runs did not show: %s", ", ".join(missed))
+            self._log_trace(state)
 
         # Runs we follow that this page should show but does not: maybe they ended.
         for head in list(state.heads[1:]):
