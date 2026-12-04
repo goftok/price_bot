@@ -318,6 +318,15 @@ class TwoDehands(Source):
         return self._fetch(query, page * PAGE_SIZE, PAGE_SIZE)
 
     def _fetch(self, query: dict[str, Any], offset: int, limit: int) -> Page:
+        page = self._fetch_once(query, offset, limit)
+        if page.raw_count == 0 and not page.total:
+            # Now and then 2dehands answers "0 results", and a moment later everything is back.
+            # Ask once more before believing that the whole list is gone.
+            log.info("2dehands: empty answer at offset %d; asking again", offset)
+            page = self._fetch_once(query, offset, limit)
+        return page
+
+    def _fetch_once(self, query: dict[str, Any], offset: int, limit: int) -> Page:
         url = build_url(query, offset=offset, limit=limit)
         try:
             data = self.http.get_json(url)

@@ -275,7 +275,21 @@ class Blips:
         return self.site(url)
 
 
-@pytest.mark.parametrize("empty_answers", [1, 2, 3])
+def test_an_empty_answer_is_checked_before_it_is_believed(store, caplog):
+    site = make_site()
+    blips = Blips(site)
+    watcher, source = setup(store, site)
+    source.http = FakeHttp(blips)
+    state = next(iter(source._states.values()))
+    site.publish(1, 300_001)
+    blips.count = 1
+    watcher.poll_once(now=1010)
+    assert sent(store) == ["m300001"]
+    assert "surveying" not in caplog.text and [h.position for h in state.heads] == [5, 5 + 40 + 6]
+    assert len(source.http.calls) == 3  # the empty answer, the same page again, run B's window
+
+
+@pytest.mark.parametrize("empty_answers", [1, 2, 3, 4])
 def test_an_empty_answer_loses_nothing(store, empty_answers):
     site = make_site()
     blips = Blips(site)
