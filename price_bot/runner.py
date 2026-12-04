@@ -7,7 +7,7 @@ import time
 from typing import Callable, Optional
 
 from price_bot import __version__
-from price_bot.audit import format_report, run_audit, watched_searches
+from price_bot.audit import RECHECK_S, format_report, run_audit, watched_searches
 from price_bot.config import select
 from price_bot.delivery import Alerter, ChatSender
 from price_bot.enrich import Enricher
@@ -179,7 +179,9 @@ class Bot:
             return
         while not stop.is_set():
             try:
-                results = run_audit(self.store, watched_searches(self.store, self.subscriptions))
+                results = run_audit(
+                    self.store, watched_searches(self.store, self.subscriptions), recheck_s=RECHECK_S, wait=stop.wait
+                )
                 report = format_report(results)
                 log.info("%s", report)
                 if not all(r.ok for r in results) or not self.settings.admin_chat_id:

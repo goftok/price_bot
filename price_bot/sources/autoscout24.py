@@ -7,7 +7,11 @@ to parsing ``__NEXT_DATA__`` from the HTML search page.
 
 Facts this adapter relies on (checked against the live API):
 
-* ``sort=age&desc=1`` → newest first; ids are UUIDs (no ordering, no timestamps)
+* ``sort=age&desc=1`` → newest first; ids are UUIDs (no ordering, no timestamps). The order is by
+  creation date, so a listing can enter the result list further down: e.g. when its price is
+  lowered into the searched range (the price filter is server side), or when it goes online later
+  than it was created. The first start therefore records the whole list, and every deep poll
+  reads the whole list again (``size=100``, about 3 requests) to find such listings.
 * ``pricefrom`` / ``priceto`` filter server side (inclusive) and ``size`` sets the page size
 * listing links only resolve on autoscout24.com (``.be`` answers 404 for ``/offers/...``)
 """
@@ -23,7 +27,7 @@ from urllib.parse import urlencode
 
 from price_bot.http import FetchError
 from price_bot.models import Filters, Listing
-from price_bot.sources.base import Page, Source, SourceError
+from price_bot.sources.base import KnownIds, Page, Scan, Source, SourceError
 from price_bot.textutil import slugify, to_int
 
 log = logging.getLogger(__name__)
@@ -32,7 +36,10 @@ BASE_URL = "https://www.autoscout24.com"
 SEARCH_PAGE_URL = BASE_URL + "/lst"
 DATA_URL = BASE_URL + "/_next/data/{build_id}/lst.json"
 PAGE_SIZE = 20
-AUDIT_PAGE_SIZE = 100
+AUDIT_PAGE_SIZE = 100  # page size when reading the whole list (deep polls, baseline, audit)
+# More listings than this showing up at once further down the list means the site changed
+# something (a filter ignored, another order), not that they were all just published.
+FLOOD = 20
 
 _BUILD_ID_PATTERNS = [
     re.compile(r'"buildId"\s*:\s*"([^"]+)"'),
@@ -137,9 +144,7 @@ class AutoScout24(Source):
     page_size = PAGE_SIZE
     min_pages = 1
     max_pages = 10
-    deep_pages = 3
-    baseline_pages = 3
-    audit_pages = 10  # of AUDIT_PAGE_SIZE
+    audit_pages = 10  # of AUDIT_PAGE_SIZE: the whole list (~250 listings per price range and day)
     monotonic_ids = False
 
     def __init__(self, http):
@@ -198,6 +203,38 @@ class AutoScout24(Source):
             if not isinstance(props.get("listings"), list):
                 raise SourceError("autoscout24: HTML page returned no listings") from exc
             return props
+
+    def baseline(self, query: dict[str, Any]) -> Scan:
+        scan = Scan()
+        self._read_all(query, scan)
+        return scan
+
+    def collect(self, query: dict[str, Any], *, deep: bool, known: KnownIds) -> Scan:
+        """The newest pages until known listings; deep polls also read the whole list, for
+        listings that entered it further down."""
+        scan = super().collect(query, deep=False, known=known)
+        if deep:
+            top = {item.id for item in scan.listings}
+            self._read_all(query, scan)
+            further = [item.id for item in scan.listings if item.id not in top]
+            scan.swept.update(further)
+            new = set(further) - known(further)
+            if len(new) > FLOOD:
+                log.warning(
+                    "autoscout24: %d unknown listings further down the list at once; recording them without sending",
+                    len(new),
+                )
+                scan.stale.update(new)
+        return scan
+
+    def _read_all(self, query: dict[str, Any], scan: Scan) -> None:
+        for page_no in range(self.audit_pages):
+            page = self.fetch_page(query, page_no, audit=True)
+            scan.pages += 1
+            scan.add(page.listings)
+            if not page.has_more:
+                return
+        log.warning("autoscout24: the list has more than %d pages; the oldest listings were not read", self.audit_pages)
 
     def fetch_page(self, query: dict[str, Any], page: int, *, audit: bool = False) -> Page:
         size = AUDIT_PAGE_SIZE if audit else PAGE_SIZE

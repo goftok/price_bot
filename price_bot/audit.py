@@ -7,8 +7,9 @@ it checks the delivery outbox.
 "Appeared while the bot was running":
 * 2dehands (monotonic ids): id above the baseline floor and not newer than the newest listing
   the bot has seen (anything newer is still in flight).
-* AutoScout24 (UUIDs, newest first): listings between the first and the last listing the bot
-  processed as new, in the site's own order.
+* AutoScout24 (UUIDs, newest first): every listing from the newest one the bot knows down to the
+  end of the list. The bot records the whole list when it starts, so a listing it does not know
+  went online later (wherever it sits: a lowered price can put it further down).
 
 The bot runs it every ``AUDIT_INTERVAL_MIN`` over "today" and reports to ``ADMIN_CHAT_ID``.
 Run it by hand with ``python -m price_bot.audit``: it then crawls "since yesterday" on 2dehands, so
@@ -23,7 +24,7 @@ import logging
 import sys
 import time
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Callable, Optional
 
 from price_bot.http import HttpClient, set_host_limit
 from price_bot.models import Listing, Subscription
@@ -40,6 +41,10 @@ CLI_RATE_PER_MIN = 10
 # The audit shares the sites' rate limits with the watchers, so it crawls slowly (and only uses
 # spare capacity where a per-host limit is set).
 AUDIT_REQUEST_INTERVAL_S = 2.0
+# A listing the watcher has not seen yet can still be on its way (AutoScout24: one that entered the
+# list further down is found by the next full read, every few minutes). Before reporting it as
+# missed, the bot checks again this much later.
+RECHECK_S = 5 * 60
 
 
 @dataclass
@@ -118,9 +123,17 @@ def crawl(source: Source, queries: list[dict], max_pages: int) -> list[list[List
 
 
 def audit_search(
-    store: Store, search: WatchedSearch, source: Source, now: Optional[float] = None, wide: bool = False
+    store: Store,
+    search: WatchedSearch,
+    source: Source,
+    now: Optional[float] = None,
+    wide: bool = False,
+    recheck_s: float = 0,
+    wait: Callable[[float], Any] = time.sleep,
 ) -> list[AuditResult]:
-    now = time.time() if now is None else now
+    """``recheck_s``: if the watcher has not seen some listings yet, ``wait(recheck_s)`` and check
+    those again before reporting them (``wait`` returning true cancels the re-check)."""
+    checked_at = time.time() if now is None else now
     results = [AuditResult(s.name) for s in search.subscriptions]
     state = store.get_search(search.key)
     if state is None or state.baselined_at is None:
@@ -153,25 +166,35 @@ def audit_search(
     else:
         (ordered,) = crawled[:1]
 
-        def outcome(item: Listing) -> Optional[str]:
-            return seen[item.id]["outcome"] if item.id in seen else None
-
-        processed = [i for i, item in enumerate(ordered) if outcome(item) not in (None, BASELINE, BELOW_FLOOR)]
+        # Everything from the newest listing the bot knows down (newer ones are still in flight).
         first_seen = next((i for i, item in enumerate(ordered) if item.id in seen), None)
-        candidates = []
-        if processed and first_seen is not None:
-            # Everything from the newest listing the bot knows down to the first listing that was
-            # already online when it started (newer ones are still in flight, older ones predate it).
-            end = next(
-                (i for i in range(processed[-1] + 1, len(ordered)) if outcome(ordered[i]) == BASELINE),
-                processed[-1] + 1,
-            )
-            candidates = ordered[first_seen:end]
+        candidates = ordered[first_seen:] if first_seen is not None else []
         listings = {item.id: item for item in ordered}
-        window = f"{len(candidates)} newest listings since start"
+        window = f"{len(candidates)} listings from the newest one the bot knows"
 
+    results = _check(store, search, candidates, len(listings), window, checked_at)
+    unseen = sum(1 for r in results for p in r.problems if p.kind == "never_seen")
+    if unseen and recheck_s > 0:
+        log.info(
+            "audit: %s: %d listing(s) not seen yet; checking again in %.0f min",
+            search.key,
+            unseen,
+            recheck_s / 60,
+        )
+        if not wait(recheck_s):
+            checked_at = time.time() if now is None else now + recheck_s
+            results = _check(store, search, candidates, len(listings), window, checked_at)
+    return results
+
+
+def _check(
+    store: Store, search: WatchedSearch, candidates: list[Listing], crawled: int, window: str, now: float
+) -> list[AuditResult]:
+    """Compare the listings that should have been delivered with the outbox."""
+    seen = store.seen_rows(search.key)
+    results = [AuditResult(s.name) for s in search.subscriptions]
     for result, sub in zip(results, search.subscriptions):
-        result.crawled = len(listings)
+        result.crawled = crawled
         result.window = window
         deliveries = store.deliveries_for(sub.name)
         for listing in candidates:
@@ -226,14 +249,19 @@ def watched_searches(store: Store, subscriptions: dict[str, Subscription]) -> li
 
 
 def run_audit(
-    store: Store, searches: list[WatchedSearch], now: Optional[float] = None, wide: bool = False
+    store: Store,
+    searches: list[WatchedSearch],
+    now: Optional[float] = None,
+    wide: bool = False,
+    recheck_s: float = 0,
+    wait: Callable[[float], Any] = time.sleep,
 ) -> list[AuditResult]:
     results: list[AuditResult] = []
     for search in searches:
         http = HttpClient(retries=3, min_interval=AUDIT_REQUEST_INTERVAL_S, background=True)
         source = SOURCES[search.source](http)
         try:
-            search_results = audit_search(store, search, source, now, wide=wide)
+            search_results = audit_search(store, search, source, now, wide=wide, recheck_s=recheck_s, wait=wait)
         except Exception as exc:
             log.warning("audit of %s failed: %s", search.key, exc)
             search_results = [AuditResult(s.name, error=f"{type(exc).__name__}: {exc}") for s in search.subscriptions]
@@ -267,6 +295,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--today-only", action="store_true", help="2dehands: crawl only 'today' (faster), not 'since yesterday'"
     )
+    parser.add_argument(
+        "--recheck-min",
+        type=float,
+        default=RECHECK_S / 60,
+        help="if the bot has not seen some listings yet, check them again after this many minutes (0: don't)",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -275,7 +309,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     set_host_limit(TWODEHANDS_HOST, CLI_RATE_PER_MIN, burst=2)
     store = Store(args.db or settings.data_dir / "price_bot.sqlite3")
     subscriptions = {s.name: s for s, _cfg in build_subscriptions(settings, dry_run_ok=True)}
-    results = run_audit(store, watched_searches(store, subscriptions), wide=not args.today_only)
+    results = run_audit(
+        store, watched_searches(store, subscriptions), wide=not args.today_only, recheck_s=args.recheck_min * 60
+    )
     print(format_report(results, max_problems=10**6 if args.all_problems else 10))
     counts = store.delivery_counts()
     if counts:

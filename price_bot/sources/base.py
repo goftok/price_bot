@@ -35,7 +35,8 @@ class Scan:
 
     listings: list[Listing] = field(default_factory=list)
     pages: int = 0
-    swept: set[str] = field(default_factory=set)  # ids only found by the slow background sweep
+    swept: set[str] = field(default_factory=set)  # ids found late: by the background sweep or a deeper read
+    stale: set[str] = field(default_factory=set)  # ids to record as already online instead of new (flood guard)
 
     def add(self, listings: Iterable[Listing]) -> None:
         have = {item.id for item in self.listings}

@@ -12,7 +12,7 @@ up slightly out of order (late moderation, sort-index ties).
 * Normal poll: the source collects the newest listings (``Source.collect``: pages newest-first
   until it reaches listings we already know); every listing not seen before is new.
 * Every ``deep_every``-th poll is *deep*: the source looks further, for listings that appeared
-  late or out of order.
+  late or out of order (AutoScout24: the whole list). The first poll after a start is deep.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from typing import Optional
 from price_bot.http import FetchError
 from price_bot.models import Listing, Subscription
 from price_bot.sources.base import Source, SourceError
-from price_bot.store import BELOW_FLOOR, ERROR, FILTERED, MATCHED, Store
+from price_bot.store import BASELINE, BELOW_FLOOR, ERROR, FILTERED, MATCHED, Store
 from price_bot.textutil import strip_surrogates
 
 log = logging.getLogger(__name__)
@@ -170,7 +170,19 @@ class Watcher:
         else:
             fresh.reverse()
 
+        stale = [item for item in fresh if item.id in scan.stale]
+        if stale:
+            for listing in stale:
+                self.store.record_listing(self.key, listing, now, BASELINE)
+            log.warning("%s: %d listing(s) recorded as already online, not sent", self.name, len(stale))
+            if self.alerter:
+                self.alerter.notify(
+                    f"⚠️ {self.name}: {len(stale)} unknown listings showed up at once further down the list; "
+                    "recorded without sending them (did the site change?)"
+                )
         for listing in fresh:
+            if listing.id in scan.stale:
+                continue
             result.new += 1
             late = listing.id in scan.swept
             try:
@@ -182,7 +194,10 @@ class Watcher:
             if late and queued:
                 result.late += 1
                 log.warning(
-                    "%s: %s %s was only found by the background sweep (sent late)", self.name, listing.id, listing.title
+                    "%s: %s %s was not at the top of the list, found further down (sent late)",
+                    self.name,
+                    listing.id,
+                    listing.title,
                 )
         self.store.touch_ok(self.key, now)
         return result

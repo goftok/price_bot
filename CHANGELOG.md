@@ -49,6 +49,9 @@ Complete rewrite as the `price_bot` package.
   order) were silently dropped.
 - AutoScout24: no baseline, so every restart re-sent the newest page; duplicates whenever any
   field of a listing changed; the 20 newest ads of all prices were fetched and filtered locally.
+- AutoScout24: listings that enter the result list further down were never seen (it sorts by
+  creation date, so a price lowered into the range puts a listing among older ones). The bot now
+  records the whole list at start and reads the whole list every ~4 minutes.
 - Telegram: messages with `<`, `>` or `&` in the title/description, photos Telegram could not
   fetch, and rate limits (429) made the message fail and the listing was lost.
 - Otomoto: model filter returned nothing for models otomoto now splits by body style (A3, A4,

@@ -23,7 +23,10 @@ comparison against **otomoto.pl** (Poland).
   rely on "id greater than the last id", which dropped listings that appear out of order. The
   first start records what is online as a baseline and sends nothing.
 * **No gaps.** Each poll reads until it reaches listings it already knows, so a slow poll or a
-  burst of listings can't skip anything. Every ~30th poll reads deeper for late arrivals, and a
+  burst of listings can't skip anything. Listings don't always appear at the top: AutoScout24
+  sorts by creation date, so a listing whose price is lowered into the range (or that goes online
+  late) shows up further down. On AutoScout24 the bot records the whole list when it starts and
+  reads the whole list again every ~30th poll (about every 4 minutes, 3 requests); on 2dehands a
   background sweep cycles through the whole result list. After a restart the bot catches up on
   what it missed, as long as the downtime was shorter than `CATCHUP_WINDOW_MIN`.
 * **2dehands is several lists in one.** Sorted by date, its result list is really several
@@ -95,8 +98,9 @@ poetry run python -m price_bot.audit      # uses the same .env / DATA_DIR as the
 ```
 
 It prints, per config, how many matching listings appeared since the bot started and how many
-were delivered, and lists any that weren't (`never_seen`, `pending`, `failed`, `error`) with links. The
-exit code is non-zero if something was missed. On 2dehands it crawls "since yesterday", so a
+were delivered, and lists any that weren't (`never_seen`, `pending`, `failed`, `error`) with links. A
+listing the bot has not seen yet is checked again 5 minutes later before it is reported, since the
+bot may still be finding it (`--recheck-min`). The exit code is non-zero if something was missed. On 2dehands it crawls "since yesterday", so a
 check in the morning also covers the evening before (`--today-only` for a quicker run). It
 reads slowly (10 requests a minute) so it can run next to the bot. The same report (over
 "today") is sent to `ADMIN_CHAT_ID` every `AUDIT_INTERVAL_MIN`.
