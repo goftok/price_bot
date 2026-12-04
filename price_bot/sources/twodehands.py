@@ -323,7 +323,7 @@ class TwoDehands(Source):
             data = self.http.get_json(url)
         except FetchError as exc:
             if exc.status == 403:
-                # Rate limited. Start over with a clean session in case the block is tied to it.
+                # Blocked. Start over with new cookies and connections in case the block is tied to them.
                 self.http.reset_session()
             raise
         if not isinstance(data, dict) or not isinstance(data.get("listings"), list):

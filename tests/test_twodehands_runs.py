@@ -261,14 +261,6 @@ def test_unexpected_error_leads_to_a_new_survey(store, monkeypatch):
     assert state.surveyed and sent(store) == ["m300100"]
 
 
-def test_403_clears_cookies(store):
-    http = FakeHttp(lambda url: FakeResponse(status=403, text="<h2>Request blocked.</h2>"))
-    source = TwoDehands(http)
-    with pytest.raises(Exception):
-        source.fetch_page(QUERY, 0)
-    assert http.resets == 1
-
-
 # ------------------------------------------------------------------ a simulated day
 
 

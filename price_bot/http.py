@@ -95,8 +95,7 @@ class HttpClient:
         min_interval: float = 0.0,
         background: bool = False,
     ):
-        self.session = requests.Session()
-        self.session.headers.update(DEFAULT_HEADERS)
+        self.session = self._new_session()
         self.timeout = timeout
         self.retries = retries
         self.backoff = backoff
@@ -150,8 +149,19 @@ class HttpClient:
         raise last_error
 
     def reset_session(self) -> None:
-        """Forget cookies (some rate limiters and bot filters track the session)."""
-        self.session.cookies.clear()
+        """Start over with a new session: no cookies and no open connections.
+
+        Blocks can be tied to either. Behind a proxy with several outgoing addresses, a new
+        connection can also leave from another address than the blocked one.
+        """
+        old, self.session = self.session, self._new_session()
+        old.close()
+
+    @staticmethod
+    def _new_session() -> requests.Session:
+        session = requests.Session()
+        session.headers.update(DEFAULT_HEADERS)
+        return session
 
     def get_json(self, url: str, **kwargs: Any) -> Any:
         response = self.get(url, **kwargs)
