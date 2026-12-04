@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import threading
 import time
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 import requests
 
@@ -21,6 +23,7 @@ DEFAULT_HEADERS = {
     "Accept-Encoding": "gzip, deflate",
 }
 RETRY_STATUSES = {429, 500, 502, 503, 504}
+BACKGROUND_RESERVE = 2  # tokens a background client leaves for the watchers
 
 
 class FetchError(Exception):
@@ -31,10 +34,56 @@ class FetchError(Exception):
         self.status = status
 
 
+class RateLimiter:
+    """Token bucket shared by every client that talks to one host.
+
+    ``acquire(reserve=n)`` only takes a token while more than ``n`` are left, so background work
+    (the audit) uses the spare capacity and never delays the watchers.
+    """
+
+    def __init__(self, per_minute: float, burst: int):
+        self.rate = per_minute / 60.0
+        self.capacity = float(burst)
+        self.tokens = float(burst)
+        self.updated = time.monotonic()
+        self._lock = threading.Lock()
+
+    def acquire(self, reserve: int = 0) -> float:
+        """Block until a token is available; returns the seconds waited."""
+        waited = 0.0
+        while True:
+            with self._lock:
+                now = time.monotonic()
+                self.tokens = min(self.capacity, self.tokens + (now - self.updated) * self.rate)
+                self.updated = now
+                if self.tokens >= 1 + reserve:
+                    self.tokens -= 1
+                    return waited
+                wait = (1 + reserve - self.tokens) / self.rate
+            time.sleep(wait)
+            waited += wait
+
+
+_limiters: dict[str, RateLimiter] = {}
+_limiters_lock = threading.Lock()
+
+
+def set_host_limit(host: str, per_minute: float, burst: int) -> None:
+    """Limit the request rate to ``host`` across every HttpClient of this process."""
+    with _limiters_lock:
+        _limiters[host] = RateLimiter(per_minute, burst)
+
+
+def host_limiter(host: Optional[str]) -> Optional[RateLimiter]:
+    return _limiters.get(host or "")
+
+
 class HttpClient:
-    """Small wrapper around a requests.Session: timeouts, retries with backoff, Retry-After.
+    """Small wrapper around a requests.Session: timeouts, retries with backoff, Retry-After,
+    and the process-wide per-host rate limits set with ``set_host_limit``.
 
     One instance per thread (requests.Session is not guaranteed to be thread-safe).
+    ``background=True`` marks low-priority traffic: it only uses spare rate-limit capacity.
     """
 
     def __init__(
@@ -44,6 +93,7 @@ class HttpClient:
         backoff: float = 2.0,
         max_backoff: float = 30.0,
         min_interval: float = 0.0,
+        background: bool = False,
     ):
         self.session = requests.Session()
         self.session.headers.update(DEFAULT_HEADERS)
@@ -52,6 +102,7 @@ class HttpClient:
         self.backoff = backoff
         self.max_backoff = max_backoff
         self.min_interval = min_interval
+        self.reserve = BACKGROUND_RESERVE if background else 0
         self._last_request = 0.0
         self._lock = threading.Lock()
 
@@ -73,8 +124,11 @@ class HttpClient:
     ) -> requests.Response:
         kwargs.setdefault("timeout", self.timeout)
         last_error: Optional[FetchError] = None
+        limiter = host_limiter(urlsplit(url).hostname)
         for attempt in range(self.retries + 1):
             self._pace()
+            if limiter is not None:
+                limiter.acquire(self.reserve)
             try:
                 response = self.session.request(method, url, **kwargs)
             except requests.RequestException as exc:
@@ -83,7 +137,9 @@ class HttpClient:
             else:
                 if response.status_code in ok_statuses:
                     return response
-                last_error = FetchError(f"{method} {_short(url)}: HTTP {response.status_code}", response.status_code)
+                last_error = FetchError(
+                    f"{method} {_short(url)}: HTTP {response.status_code}{_reason(response)}", response.status_code
+                )
                 if response.status_code not in RETRY_STATUSES:
                     raise last_error
                 delay = self._delay(attempt, response.headers.get("Retry-After"))
@@ -92,6 +148,10 @@ class HttpClient:
                 time.sleep(delay)
         assert last_error is not None
         raise last_error
+
+    def reset_session(self) -> None:
+        """Forget cookies (some rate limiters and bot filters track the session)."""
+        self.session.cookies.clear()
 
     def get_json(self, url: str, **kwargs: Any) -> Any:
         response = self.get(url, **kwargs)
@@ -110,5 +170,19 @@ class HttpClient:
         return base * random.uniform(0.75, 1.25)
 
 
-def _short(url: str, limit: int = 140) -> str:
-    return url if len(url) <= limit else url[:limit] + "…"
+_TAGS_RE = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.IGNORECASE | re.DOTALL)
+_SPACES_RE = re.compile(r"\s+")
+
+
+def _short(url: str, limit: int = 160) -> str:
+    """Shorten a URL but keep its end, where the page/offset parameters are."""
+    return url if len(url) <= limit else url[: limit - 50] + "…" + url[-49:]
+
+
+def _reason(response: Any, limit: int = 80) -> str:
+    """A few words from an error page, e.g. CloudFront's "Request blocked"."""
+    try:
+        text = _SPACES_RE.sub(" ", _TAGS_RE.sub(" ", response.text or "")).strip()
+    except Exception:
+        return ""
+    return f" ({text[:limit]})" if text else ""

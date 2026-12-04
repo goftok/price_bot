@@ -9,10 +9,10 @@ comparison against **otomoto.pl** (Poland).
 ```
  watcher (one per search)          SQLite (data/price_bot.sqlite3)          sender (one per chat)
  ────────────────────────          ───────────────────────────────          ─────────────────────
- poll newest pages every ~8s  ──▶  seen: every listing ever returned   ──▶  enrich (otomoto, seller)
+ poll the newest listings      ──▶  seen: every listing ever returned   ──▶  enrich (otomoto, seller)
  new id? match filters?            deliveries: outbox (pending/sent)        send to Telegram, retry
                                                                             until Telegram confirms
- audit (hourly): re-crawls the sites deeply and checks that every matching listing was delivered
+ audit (hourly): crawls the whole result list and checks that every matching listing was delivered
 ```
 
 * **Nothing is lost.** A matching listing is written to the outbox in the same transaction that
@@ -22,13 +22,22 @@ comparison against **otomoto.pl** (Poland).
 * **New = never seen before.** The bot keeps every listing id a search has returned. It doesn't
   rely on "id greater than the last id", which dropped listings that appear out of order. The
   first start records what is online as a baseline and sends nothing.
-* **No gaps.** Each poll scans pages until it reaches listings it already knows, so a slow
-  poll or a burst of listings can't skip anything. Every ~30th poll scans deeper for late
-  arrivals. After a restart the bot catches up on what it missed, as long as the downtime was
-  shorter than `CATCHUP_WINDOW_MIN`.
-* **Self-check.** Every `AUDIT_INTERVAL_MIN` the bot crawls each search far deeper than the
-  watcher and reports to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 154/154 delivered`, or lists
-  every matching listing that didn't reach the chat.
+* **No gaps.** Each poll reads until it reaches listings it already knows, so a slow poll or a
+  burst of listings can't skip anything. Every ~30th poll reads deeper for late arrivals, and a
+  background sweep cycles through the whole result list. After a restart the bot catches up on
+  what it missed, as long as the downtime was shorter than `CATCHUP_WINDOW_MIN`.
+* **2dehands is several lists in one.** Sorted by date, its result list is really several
+  newest-first lists one after the other (one small at the top, the main one starting around
+  page 8 late in the day), and each gets new listings at its own start. The old bot only read the
+  top, so it missed most listings. The bot now finds where each list starts and reads there, about
+  one request per list per poll (see `price_bot/sources/twodehands.py`).
+* **Rate limits.** 2dehands blocks an address (HTTP 403) above roughly 100 requests per 5
+  minutes. All requests to it go through one shared limiter (`RATE_LIMIT_2DEHANDS`); the audit
+  only uses spare capacity.
+* **Self-check.** Every `AUDIT_INTERVAL_MIN` the bot crawls each search completely, independently
+  of the watcher, and reports to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 154/154 delivered`, or
+  lists every matching listing that didn't reach the chat. Listings that only the background sweep
+  found are counted as "found late".
 
 ## Setup
 
@@ -50,7 +59,9 @@ poetry run python main.py
 | `ADMIN_CHAT_ID` | – | where alerts and audit reports go (optional, recommended) |
 | `DATA_DIR` | `data` | where the SQLite database lives; **must be persistent** (Railway volume) |
 | `DRY_RUN` | `0` | `1` = log messages instead of sending them |
-| `POLL_INTERVAL_2DEHANDS` / `POLL_INTERVAL_AUTOSCOUT24` | `8` | seconds between polls |
+| `POLL_INTERVAL_2DEHANDS` | `12` | seconds between polls |
+| `POLL_INTERVAL_AUTOSCOUT24` | `8` | seconds between polls |
+| `RATE_LIMIT_2DEHANDS` | `18` | max requests per minute to 2dehands (all pollers and the audit together) |
 | `AUDIT_INTERVAL_MIN` | `60` | self-check interval, `0` disables it |
 | `CATCHUP_WINDOW_MIN` | `180` | after longer downtime the bot re-baselines instead of sending a backlog |
 | `ENRICH_OTOMOTO` / `ENRICH_SELLER` | `1` | otomoto price comparison / 2dehands seller info |
@@ -81,8 +92,10 @@ poetry run python -m price_bot.audit      # uses the same .env / DATA_DIR as the
 
 It prints, per config, how many matching listings appeared since the bot started and how many
 were delivered, and lists any that weren't (`never_seen`, `pending`, `failed`) with links. The
-exit code is non-zero if something was missed. The same report is sent to `ADMIN_CHAT_ID`
-every hour.
+exit code is non-zero if something was missed. On 2dehands it crawls "since yesterday", so a
+check in the morning also covers the evening before (`--today-only` for a quicker run). It
+reads slowly (10 requests a minute) so it can run next to the bot. The same report (over
+"today") is sent to `ADMIN_CHAT_ID` every `AUDIT_INTERVAL_MIN`.
 
 ## Tests
 

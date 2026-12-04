@@ -3,6 +3,8 @@
 Run these when the bot starts misbehaving: they tell you which site changed its API.
 """
 
+import logging
+
 import pytest
 
 from price_bot.config import AUTOSCOUT24_QUERY, TWODEHANDS_QUERY
@@ -17,7 +19,7 @@ pytestmark = pytest.mark.live
 
 
 def test_twodehands_search_shape():
-    source = TwoDehands(HttpClient(), widen_at_midnight=False)
+    source = TwoDehands(HttpClient())
     first, second = source.fetch_page(TWODEHANDS_QUERY, 0), source.fetch_page(TWODEHANDS_QUERY, 1)
     assert first.raw_count == 30 and first.has_more, "page size is no longer 30"
     assert not first.skipped and not second.skipped
@@ -27,6 +29,27 @@ def test_twodehands_search_shape():
     assert sum(a > b for a, b in zip(keys, keys[1:])) >= len(keys) * 0.8, "results are no longer newest first"
     assert all(item.url.startswith("https://www.2dehands.be/v/") for item in organic)
     assert any(item.make and item.make_slug for item in organic)
+
+
+def test_twodehands_offsets_are_rounded_down_to_the_page_size():
+    source = TwoDehands(HttpClient())
+    aligned, unaligned = source._fetch(TWODEHANDS_QUERY, 10, 10), source._fetch(TWODEHANDS_QUERY, 17, 10)
+    same = sum(a.id == b.id for a, b in zip(aligned.listings, unaligned.listings))
+    assert same >= 8, "offset is no longer rounded down to a multiple of limit"
+
+
+def test_twodehands_runs_can_be_followed(caplog):
+    """Survey the list, then poll it like the bot does: every run must be found again."""
+    caplog.set_level(logging.INFO)
+    source = TwoDehands(HttpClient())
+    seen = {item.id for item in source.baseline(TWODEHANDS_QUERY).listings}
+    state = next(iter(source._states.values()))
+    assert state.heads, "no runs found"
+    for _ in range(3):
+        scan = source.collect(TWODEHANDS_QUERY, deep=False, known=lambda ids: seen & set(ids))
+        seen |= {item.id for item in scan.listings}
+        assert scan.pages <= len(state.heads) + 2
+    assert "surveying the result list again" not in caplog.text
 
 
 def test_autoscout24_search_shape():

@@ -1,9 +1,9 @@
-import datetime as dt
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from tests.conftest import FakeHttp, FakeResponse, load_fixture
+from price_bot.http import FetchError
 from price_bot.models import Filters
 from price_bot.sources import autoscout24, twodehands
 from price_bot.sources.autoscout24 import AutoScout24
@@ -68,7 +68,7 @@ def test_twodehands_fetch_page_and_has_more():
     page_json = load_fixture("twodehands_page.json")
     page_json["listings"] = page_json["listings"] * 4  # 36 >= 30 → a full page
     http = FakeHttp(lambda url: FakeResponse(body=page_json))
-    source = TwoDehands(http, widen_at_midnight=False)
+    source = TwoDehands(http)
     page = source.fetch_page({"l1CategoryId": "91"}, 0)
     assert page.has_more is True
     assert page.listings[0].make  # category names picked up from the response
@@ -85,19 +85,10 @@ def test_twodehands_rejects_unexpected_shape():
 def test_twodehands_bad_listing_does_not_hide_others():
     page_json = load_fixture("twodehands_page.json")
     page_json["listings"].append({"no": "itemId"})
-    source = TwoDehands(FakeHttp(lambda url: FakeResponse(body=page_json)), widen_at_midnight=False)
+    source = TwoDehands(FakeHttp(lambda url: FakeResponse(body=page_json)))
     page = source.fetch_page({}, 0)
     assert len(page.listings) == len(page_json["listings"]) - 1
     assert page.skipped == ["None"]
-
-
-@pytest.mark.parametrize(
-    "hour,minute,expected",
-    [(23, 39, False), (23, 45, True), (0, 10, True), (0, 39, True), (0, 41, False), (12, 0, False)],
-)
-def test_midnight_window(hour, minute, expected):
-    now = dt.datetime(2026, 12, 3, hour, minute, tzinfo=twodehands.BRUSSELS)
-    assert twodehands.in_midnight_window(now) is expected
 
 
 def test_widen_date_filter_only_touches_today():
@@ -107,15 +98,11 @@ def test_widen_date_filter_only_touches_today():
     assert twodehands.widen_date_filter({"a": 1}) == {"a": 1}
 
 
-def test_twodehands_audit_queries_add_price_bands():
+def test_twodehands_audit_crawls_today_or_since_yesterday():
     source = TwoDehands(None)
-    queries = source.audit_queries(
-        {"attributesByKey": ["offeredSince:Vandaag"]},
-        [Filters(max_price=12000), Filters(min_price=12000, max_price=30000)],
-    )
-    assert queries[0]["attributesByKey"] == ["offeredSince:Gisteren"]
-    assert queries[1]["attributeRanges"] == ["PriceCents:null:1200000"]
-    assert queries[2]["attributeRanges"] == ["PriceCents:1200000:3000000"]
+    query = {"attributesByKey": ["offeredSince:Vandaag"]}
+    assert source.audit_queries(query) == [query]
+    assert source.audit_queries(query, wide=True)[0]["attributesByKey"] == ["offeredSince:Gisteren"]
 
 
 # ---------------------------------------------------------------- AutoScout24
@@ -191,26 +178,12 @@ def test_autoscout_falls_back_to_html_page():
     assert [item.make for item in page.listings] == ["Suzuki", "Volkswagen", "Mercedes-Benz", "Chevrolet"]
 
 
-def test_twodehands_detects_daily_reset_and_widens():
-    page_json = load_fixture("twodehands_page.json")
-    seen_queries = []
+TODAY_QUERY = {"attributesByKey": ["offeredSince:Vandaag"]}
 
-    def handler(url):
-        seen_queries.append(parse_qs(urlparse(url).query)["attributesByKey[]"][0])
-        body = dict(page_json)
-        body["totalResultCount"] = 1500 if len(seen_queries) == 1 else 40  # the "today" list resets
-        return FakeResponse(body=body)
 
-    source = TwoDehands(FakeHttp(handler), widen_at_midnight=False)
-    query = {"attributesByKey": ["offeredSince:Vandaag"]}
-    source.fetch_page(query, 0)
-    source.fetch_page(query, 0)  # drop 1500 → 40 detected: re-fetched with "since yesterday"
-    source.fetch_page(query, 0)  # and it stays widened for a while
-    assert seen_queries == [
-        "offeredSince:Vandaag",
-        "offeredSince:Vandaag",
-        "offeredSince:Gisteren",
-        "offeredSince:Gisteren",
-    ]
-    source.fetch_page(query, 0, audit=True)  # audits are never altered
-    assert seen_queries[-1] == "offeredSince:Vandaag"
+def test_twodehands_403_starts_a_fresh_session():
+    http = FakeHttp(lambda url: FakeResponse(status=403, text="<h2>Request blocked.</h2>"))
+    source = TwoDehands(http)
+    with pytest.raises(FetchError):
+        source.fetch_page(TODAY_QUERY, 0)
+    assert http.resets == 1

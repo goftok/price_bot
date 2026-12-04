@@ -11,7 +11,7 @@ from price_bot.audit import format_report, run_audit, watched_searches
 from price_bot.config import select
 from price_bot.delivery import Alerter, ChatSender
 from price_bot.enrich import Enricher
-from price_bot.http import HttpClient
+from price_bot.http import HttpClient, set_host_limit
 from price_bot.models import SearchConfig, Subscription, search_key
 from price_bot.settings import Settings
 from price_bot.sources import SOURCES
@@ -24,6 +24,7 @@ log = logging.getLogger("price_bot")
 HEARTBEAT_S = 600
 PRUNE_S = 6 * 3600
 FIRST_AUDIT_DELAY_S = 20 * 60
+TWODEHANDS_HOST = "www.2dehands.be"
 
 
 def configure_logging(level: str) -> None:
@@ -60,6 +61,10 @@ class Bot:
         self.enricher = Enricher(self.store, otomoto=settings.enrich_otomoto, seller=settings.enrich_seller)
         if settings.pln_per_eur and self.enricher.otomoto:
             self.enricher.otomoto._fixed_rate = settings.pln_per_eur
+
+        if settings.rate_limit_2dehands > 0:
+            # CloudFront blocks an address for minutes above ~100 requests / 5 min.
+            set_host_limit(TWODEHANDS_HOST, settings.rate_limit_2dehands, burst=5)
 
         pairs = build_subscriptions(settings)
         self.subscriptions = {sub.name: sub for sub, _ in pairs}
@@ -153,12 +158,13 @@ class Bot:
             pages = sum(s.pages) / len(s.pages) if s.pages else 0
             age = f"{now - s.last_ok_at:.0f}s ago" if s.last_ok_at else "never"
             log.info(
-                "♥ %s: %d polls, %d errors, %d new, %d queued, %.1f pages/poll, last ok %s",
+                "♥ %s: %d polls, %d errors, %d new, %d queued (%d found late), %.1f requests/poll, last ok %s",
                 w.name,
                 s.polls,
                 s.errors,
                 s.new,
                 s.queued,
+                s.late,
                 pages,
                 age,
             )

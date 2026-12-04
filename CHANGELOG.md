@@ -34,6 +34,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 Complete rewrite as the `price_bot` package.
 
 ### Fixed
+- 2dehands: most new listings were never seen. Sorted by date, the result list is several
+  newest-first lists one after the other (a small one on top, the main one starting around page
+  8 late in the day), each getting new listings at its own start; the bot only read the top. It
+  now finds where each list starts and follows it (about one request per list per poll), and a
+  background sweep cycles through the whole list to find new lists and anything missed.
+- 2dehands: HTTP 403 "Request blocked" after a few minutes (CloudFront allows roughly 100
+  requests per 5 minutes per address). All requests now go through a shared rate limiter.
 - 2dehands: the API returns at most 30 listings per page, but the bot asked for 100 and stopped
   after the first page (28 of those 30 are paid "DAGTOPPER" ads), so it only saw ~2 new listings
   per poll. The offsets 0/100/200 also skipped listings 30–99, 130–199, ...
@@ -50,8 +57,8 @@ Complete rewrite as the `price_bot` package.
 
 ### Added
 - Persistent state (SQLite): seen listings, delivery outbox with retries, catch-up after restarts.
-- Hourly self-audit that re-crawls the sites and reports undelivered listings to `ADMIN_CHAT_ID`;
-  `python -m price_bot.audit` to run it on demand.
+- Hourly self-audit that crawls each search completely and reports undelivered listings to
+  `ADMIN_CHAT_ID`; `python -m price_bot.audit` to run it on demand.
 - Alerts to `ADMIN_CHAT_ID` when a site keeps failing or Telegram keeps rejecting messages.
 - `CONFIG_TO_USE=all` (or a comma-separated list) runs several configs in one process; configs
   with the same search share one poller.

@@ -9,9 +9,10 @@ up slightly out of order (late moderation, sort-index ties).
   currently listed is recorded as seen and nothing is sent. For sites with monotonic ids the
   highest id becomes a floor: older listings are never sent, even if they surface later
   (promoted ads rotating into view).
-* Normal poll: scan pages newest-first. Always scan ``min_pages``; keep going while a page has
-  no organic listing we already know (we may have fallen behind), up to ``max_pages``.
-* Every ``deep_every`` polls scan ``deep_pages`` pages to catch listings that appeared late.
+* Normal poll: the source collects the newest listings (``Source.collect``: pages newest-first
+  until it reaches listings we already know); every listing not seen before is new.
+* Every ``deep_every``-th poll is *deep*: the source looks further, for listings that appeared
+  late or out of order.
 """
 
 from __future__ import annotations
@@ -30,6 +31,9 @@ from price_bot.store import BELOW_FLOOR, FILTERED, MATCHED, Store
 
 log = logging.getLogger(__name__)
 
+MAX_ERROR_DELAY_S = 120
+LATE_KEY = "_found_by"  # in a seen row's detail: how a late listing was found
+
 
 @dataclass
 class PollResult:
@@ -37,6 +41,7 @@ class PollResult:
     listings: int = 0
     new: int = 0
     queued: int = 0
+    late: int = 0  # queued listings that only the background sweep found
     baseline: bool = False
 
 
@@ -46,6 +51,7 @@ class WatcherStats:
     errors: int = 0
     new: int = 0
     queued: int = 0
+    late: int = 0
     consecutive_errors: int = 0
     last_error: Optional[str] = None
     last_ok_at: Optional[float] = None
@@ -88,7 +94,8 @@ class Watcher:
                 result = self.poll_once()
             except Exception as exc:  # keep polling whatever happens
                 self._on_error(exc)
-                delay = min(self.interval_s * (2 ** min(self.stats.consecutive_errors, 6)), 300)
+                # Back off quickly (rate limits count blocked requests too), but not for long.
+                delay = min(self.interval_s * (2 ** min(self.stats.consecutive_errors, 6)), MAX_ERROR_DELAY_S)
             else:
                 self._on_success(result)
                 delay = self.interval_s
@@ -107,6 +114,7 @@ class Watcher:
         self.stats.last_ok_at = time.time()
         self.stats.new += result.new
         self.stats.queued += result.queued
+        self.stats.late += result.late
         self.stats.pages = (self.stats.pages + [result.pages])[-100:]
         if result.new:
             log.info(
@@ -150,11 +158,11 @@ class Watcher:
             return self._baseline(now, previous_ok=state.last_ok_at)
 
         deep = self.stats.polls % self.deep_every == 0
-        listings, pages = self._scan(deep=deep)
-        result = PollResult(pages=pages, listings=len(listings))
+        scan = self.source.collect(self.query, deep=deep, known=self._known)
+        result = PollResult(pages=scan.pages, listings=len(scan.listings))
 
-        known = self.store.seen_ids(self.key, (item.id for item in listings))
-        fresh = [item for item in listings if item.id not in known]
+        known = self._known(item.id for item in scan.listings)
+        fresh = [item for item in scan.listings if item.id not in known]
         # Process oldest first so the chat shows them in publication order.
         if self.source.monotonic_ids:
             fresh.sort(key=lambda item: item.sort_key or 0)
@@ -163,48 +171,28 @@ class Watcher:
 
         for listing in fresh:
             result.new += 1
-            result.queued += self._process(listing, now, state.floor_id)
+            late = listing.id in scan.swept
+            queued = self._process(listing, now, state.floor_id, late=late)
+            result.queued += queued
+            if late and queued:
+                result.late += 1
+                log.warning(
+                    "%s: %s %s was only found by the background sweep (sent late)", self.name, listing.id, listing.title
+                )
         self.store.touch_ok(self.key, now)
         return result
 
-    def _scan(self, deep: bool) -> tuple[list[Listing], int]:
-        """Fetch pages newest-first until we reach listings we already know."""
-        wanted = max(self.source.min_pages, self.source.deep_pages if deep else 0)
-        listings: dict[str, Listing] = {}
-        pages = 0
-        for page_no in range(self.source.max_pages):
-            page = self.source.fetch_page(self.query, page_no)
-            pages += 1
-            for listing in page.listings:
-                listings.setdefault(listing.id, listing)
-            if not page.has_more or pages >= self.source.max_pages:
-                break
-            if pages < wanted:
-                continue
-            organic = [item.id for item in page.listings if not item.promoted]
-            if organic and self.store.seen_ids(self.key, organic):
-                break
-            if not organic and pages >= wanted + 3:
-                break  # only promoted listings, nothing more to learn
-        if pages >= self.source.max_pages and not deep:
-            log.warning("%s: scanned the maximum of %d pages without reaching known listings", self.name, pages)
-        return list(listings.values()), pages
+    def _known(self, ids) -> set[str]:
+        return self.store.seen_ids(self.key, ids)
 
     def _baseline(self, now: float, previous_ok: Optional[float]) -> PollResult:
-        listings: dict[str, Listing] = {}
-        pages = 0
-        for page_no in range(self.source.baseline_pages):
-            page = self.source.fetch_page(self.query, page_no)
-            pages += 1
-            for listing in page.listings:
-                listings.setdefault(listing.id, listing)
-            if not page.has_more:
-                break
+        scan = self.source.baseline(self.query)
+        listings = scan.listings
         floor = None
         if self.source.monotonic_ids:
-            keys = [item.sort_key for item in listings.values() if item.sort_key is not None]
+            keys = [item.sort_key for item in listings if item.sort_key is not None]
             floor = max(keys) if keys else None
-        self.store.record_baseline(self.key, list(listings.values()), now, floor)
+        self.store.record_baseline(self.key, listings, now, floor)
         if previous_ok is None:
             log.info(
                 "%s: first run, %d current listings recorded as baseline (floor=%s)", self.name, len(listings), floor
@@ -220,13 +208,13 @@ class Watcher:
                 self.alerter.notify(
                     f"ℹ️ {self.name}: bot was offline for {gap:.0f} min; listings from that time were skipped"
                 )
-        return PollResult(pages=pages, listings=len(listings), baseline=True)
+        return PollResult(pages=scan.pages, listings=len(listings), baseline=True)
 
-    def _process(self, listing: Listing, now: float, floor: Optional[int]) -> int:
+    def _process(self, listing: Listing, now: float, floor: Optional[int], late: bool = False) -> int:
         if floor is not None and listing.sort_key is not None and listing.sort_key <= floor:
             self.store.record_listing(self.key, listing, now, BELOW_FLOOR)
             return 0
-        detail: dict[str, str] = {}
+        detail: dict[str, str] = {LATE_KEY: "sweep"} if late else {}
         deliveries: list[tuple[str, str]] = []
         for sub in self.subscriptions:
             reason = sub.filters.check(listing)

@@ -33,6 +33,7 @@ class Settings:
     log_level: str
     poll_interval_2dehands: float
     poll_interval_autoscout24: float
+    rate_limit_2dehands: float
     enrich_otomoto: bool
     enrich_seller: bool
     audit_interval_min: float
@@ -55,8 +56,9 @@ class Settings:
             data_dir=Path(_env("DATA_DIR", "data") or "data"),
             dry_run=_bool("DRY_RUN", False),
             log_level=(_env("LOG_LEVEL", "INFO") or "INFO").upper(),
-            poll_interval_2dehands=_float("POLL_INTERVAL_2DEHANDS", 8.0),
+            poll_interval_2dehands=_float("POLL_INTERVAL_2DEHANDS", 12.0),
             poll_interval_autoscout24=_float("POLL_INTERVAL_AUTOSCOUT24", 8.0),
+            rate_limit_2dehands=_float("RATE_LIMIT_2DEHANDS", 18.0),
             enrich_otomoto=_bool("ENRICH_OTOMOTO", True),
             enrich_seller=_bool("ENRICH_SELLER", True),
             audit_interval_min=_float("AUDIT_INTERVAL_MIN", 60.0),

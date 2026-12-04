@@ -50,6 +50,10 @@ class FakeHttp:
     def __init__(self, handler: Callable[[str], FakeResponse]):
         self.handler = handler
         self.calls: list[str] = []
+        self.resets = 0
+
+    def reset_session(self) -> None:
+        self.resets += 1
 
     def get(self, url: str, ok_statuses=(200,), **_kw) -> FakeResponse:
         self.calls.append(url)

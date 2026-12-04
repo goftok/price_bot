@@ -1,9 +1,8 @@
 """Self-check: did every listing that should have reached a chat actually reach it?
 
-The audit crawls each search much deeper than the watcher does (and, for 2dehands, also per
-price band because the API stops paging after ~480 results), then for every listing that
-appeared while the bot was running and matches a subscription's filters it checks the
-delivery outbox.
+The audit crawls each search completely (independently of how the watcher finds listings), then
+for every listing that appeared while the bot was running and matches a subscription's filters
+it checks the delivery outbox.
 
 "Appeared while the bot was running":
 * 2dehands (monotonic ids): id above the baseline floor and not newer than the newest listing
@@ -11,28 +10,36 @@ delivery outbox.
 * AutoScout24 (UUIDs, newest first): listings between the first and the last listing the bot
   processed as new, in the site's own order.
 
-Run on demand:  ``python -m price_bot.audit``  (uses the same environment/config as the bot).
-The bot also runs it every ``AUDIT_INTERVAL_MIN`` and reports to ``ADMIN_CHAT_ID``.
+The bot runs it every ``AUDIT_INTERVAL_MIN`` over "today" and reports to ``ADMIN_CHAT_ID``.
+Run it by hand with ``python -m price_bot.audit``: it then crawls "since yesterday" on 2dehands, so
+a check in the morning also covers the evening before.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 import time
 from dataclasses import dataclass, field
 from typing import Optional
 
-from price_bot.http import HttpClient
+from price_bot.http import HttpClient, set_host_limit
 from price_bot.models import Listing, Subscription
 from price_bot.sources import SOURCES
 from price_bot.sources.base import Source
 from price_bot.store import BASELINE, BELOW_FLOOR, FAILED, PENDING, SENT, Store
+from price_bot.watcher import LATE_KEY
 
 log = logging.getLogger(__name__)
 
 STUCK_AFTER_S = 15 * 60
+TWODEHANDS_HOST = "www.2dehands.be"
+CLI_RATE_PER_MIN = 10
+# The audit shares the sites' rate limits with the watchers, so it crawls slowly (and only uses
+# spare capacity where a per-host limit is set).
+AUDIT_REQUEST_INTERVAL_S = 2.0
 
 
 @dataclass
@@ -54,6 +61,7 @@ class AuditResult:
     expected: int = 0
     delivered: int = 0
     in_progress: int = 0  # queued less than STUCK_AFTER_S ago
+    late: int = 0  # delivered, but only found by the slow background sweep
     changed: int = 0  # did not match when detected, matches now (e.g. price lowered)
     crawled: int = 0
     window: str = ""
@@ -72,6 +80,8 @@ class AuditResult:
         extras = []
         if self.in_progress:
             extras.append(f"{self.in_progress} sending")
+        if self.late:
+            extras.append(f"{self.late} found late")
         if self.changed:
             extras.append(f"{self.changed} changed after detection")
         if self.problems:
@@ -87,8 +97,8 @@ class WatchedSearch:
     subscriptions: list[Subscription]
 
 
-def crawl(source: Source, queries: list[dict], max_pages: int, stop_when_old=None) -> list[list[Listing]]:
-    """Crawl each query newest-first; returns the listings of each query in site order."""
+def crawl(source: Source, queries: list[dict], max_pages: int) -> list[list[Listing]]:
+    """Crawl each query completely; returns the listings of each query in site order."""
     results = []
     for query in queries:
         ordered: list[Listing] = []
@@ -99,13 +109,17 @@ def crawl(source: Source, queries: list[dict], max_pages: int, stop_when_old=Non
                 if listing.id not in ids:
                     ids.add(listing.id)
                     ordered.append(listing)
-            if not page.has_more or (stop_when_old and stop_when_old(page.listings)):
+            if not page.has_more:
                 break
+        else:
+            log.warning("audit: %s has more than %d pages; the oldest results were not checked", source.name, max_pages)
         results.append(ordered)
     return results
 
 
-def audit_search(store: Store, search: WatchedSearch, source: Source, now: Optional[float] = None) -> list[AuditResult]:
+def audit_search(
+    store: Store, search: WatchedSearch, source: Source, now: Optional[float] = None, wide: bool = False
+) -> list[AuditResult]:
     now = time.time() if now is None else now
     results = [AuditResult(s.name) for s in search.subscriptions]
     state = store.get_search(search.key)
@@ -116,20 +130,13 @@ def audit_search(store: Store, search: WatchedSearch, source: Source, now: Optio
 
     seen = store.seen_rows(search.key)
     floor = state.floor_id
+    crawled = crawl(source, source.audit_queries(search.query, wide=wide), source.audit_pages)
 
     if source.monotonic_ids:
+        # The whole result list, whatever order the site puts it in: every listing published
+        # after the bot started (id above the floor) and not newer than the newest one the bot
+        # has seen (newer ones are still in flight).
         newest_seen = max((r["sort_key"] for r in seen.values() if r["sort_key"] is not None), default=None)
-
-        def too_old(page_listings: list[Listing]) -> bool:
-            organic = [item for item in page_listings if not item.promoted and item.sort_key is not None]
-            return bool(organic) and floor is not None and all(item.sort_key <= floor for item in organic)
-
-        crawled = crawl(
-            source,
-            source.audit_queries(search.query, [s.filters for s in search.subscriptions]),
-            source.audit_pages,
-            too_old,
-        )
         listings: dict[str, Listing] = {}
         for ordered in crawled:
             for item in ordered:
@@ -144,7 +151,7 @@ def audit_search(store: Store, search: WatchedSearch, source: Source, now: Optio
         keys = [item.sort_key for item in candidates]
         window = f"ids {min(keys)}–{max(keys)}" if keys else "no listings since start"
     else:
-        (ordered,) = crawl(source, source.audit_queries(search.query, [])[:1], source.audit_pages)
+        (ordered,) = crawled[:1]
 
         def outcome(item: Listing) -> Optional[str]:
             return seen[item.id]["outcome"] if item.id in seen else None
@@ -178,6 +185,8 @@ def audit_search(store: Store, search: WatchedSearch, source: Source, now: Optio
             if delivery is not None and delivery["status"] == SENT:
                 result.expected += 1
                 result.delivered += 1
+                if row is not None and LATE_KEY in json.loads(row["detail"] or "{}"):
+                    result.late += 1
                 continue
             problem = Problem("", listing.id, listing.title, listing.url, listing.price_eur)
             if delivery is not None and delivery["status"] == PENDING:
@@ -213,12 +222,15 @@ def watched_searches(store: Store, subscriptions: dict[str, Subscription]) -> li
     return out
 
 
-def run_audit(store: Store, searches: list[WatchedSearch], now: Optional[float] = None) -> list[AuditResult]:
+def run_audit(
+    store: Store, searches: list[WatchedSearch], now: Optional[float] = None, wide: bool = False
+) -> list[AuditResult]:
     results: list[AuditResult] = []
     for search in searches:
-        source = SOURCES[search.source](HttpClient(retries=3, min_interval=1.2))
+        http = HttpClient(retries=3, min_interval=AUDIT_REQUEST_INTERVAL_S, background=True)
+        source = SOURCES[search.source](http)
         try:
-            search_results = audit_search(store, search, source, now)
+            search_results = audit_search(store, search, source, now, wide=wide)
         except Exception as exc:
             log.warning("audit of %s failed: %s", search.key, exc)
             search_results = [AuditResult(s.name, error=f"{type(exc).__name__}: {exc}") for s in search.subscriptions]
@@ -249,13 +261,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Check that every matching listing was delivered.")
     parser.add_argument("--db", help="path to the SQLite database (default: $DATA_DIR/price_bot.sqlite3)")
     parser.add_argument("--all-problems", action="store_true", help="list every problem, not just the first 10")
+    parser.add_argument(
+        "--today-only", action="store_true", help="2dehands: crawl only 'today' (faster), not 'since yesterday'"
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = Settings.from_env()
+    # Gentle: the bot may be polling from the same address.
+    set_host_limit(TWODEHANDS_HOST, CLI_RATE_PER_MIN, burst=2)
     store = Store(args.db or settings.data_dir / "price_bot.sqlite3")
     subscriptions = {s.name: s for s, _cfg in build_subscriptions(settings, dry_run_ok=True)}
-    results = run_audit(store, watched_searches(store, subscriptions))
+    results = run_audit(store, watched_searches(store, subscriptions), wide=not args.today_only)
     print(format_report(results, max_problems=10**6 if args.all_problems else 10))
     counts = store.delivery_counts()
     if counts:

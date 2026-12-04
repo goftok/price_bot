@@ -184,3 +184,18 @@ def test_run_loop_survives_errors(store, monkeypatch):
     watcher.run(stop)
     assert calls["n"] == 2
     assert watcher.stats.errors == 1 and watcher.stats.polls == 1
+
+
+def test_pages_of_promoted_listings_do_not_stop_the_scan(store):
+    old = [make_listing(f"m{i}", i) for i in range(3, 0, -1)]
+    source = ScriptedSource(old)
+    source.max_pages = 10
+    watcher = make_watcher(store, source)
+    watcher.poll_once(now=1000)
+    # five pages of promoted listings (bought today for old ads) in front of a new organic one
+    promoted = [make_listing(f"p{i}", 1, promoted=True) for i in range(15)]
+    source.listings = promoted + [make_listing("m4", 4)] + old
+    watcher.stats.polls = 1
+    result = watcher.poll_once(now=1010)
+    assert result.pages == 6  # 5 pages of promoted listings, then the page with m4 and the known m3
+    assert [d.listing.id for d in pending(store, "chat-4")] == ["m4"]
