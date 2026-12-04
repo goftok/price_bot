@@ -18,9 +18,11 @@ Facts this adapter relies on (checked against the live API, December 2026):
 * CloudFront answers HTTP 403 ("Request blocked") above roughly 100 requests per 5 minutes from
   one address
 * server-side price ranges drop "Bieden" ads (no price), so price filtering stays client-side
-* now and then (a few times an hour in the busy morning) an answer is missing whole runs: "0
-  results", or only the small run on top with ``totalResultCount`` counting just those. A moment
-  later the full list is back. Such answers are asked again before they are believed
+* now and then (several times an hour in the busy morning) an answer is missing whole runs: the
+  listings stop early (at the end of the small run on top, or none at all) while
+  ``totalResultCount`` is as before, or it says "0 results". A moment later the full list is back.
+  Such answers are asked again before they are believed. A real last page ends exactly at
+  ``totalResultCount``
 
 How we find every new listing (``TwoDehands.collect``):
 
@@ -70,8 +72,9 @@ AFTER_ANCHOR = 8  # positions read past the newest known listing of a run
 MIN_LIMIT = 10  # smallest page size we ask for when aligning a request on a run head
 SURVEY_PAGES = 15  # the main run starts around page 8 at the end of the day
 MAX_RUNS = 6
-# An answer with this many fewer results than the last one (and over 10% fewer) is asked again:
-# in a few seconds the list loses a handful of deleted listings, not more.
+# An answer whose listings stop more than this many positions before the end of the list, or with
+# this many fewer results than the last one (and over 10% fewer), is asked again: in a few seconds
+# the list loses a handful of deleted listings, not more.
 SHRINK_SLACK = 5
 RECHECKS = 2
 
@@ -332,10 +335,10 @@ class TwoDehands(Source):
         expected = self._totals.get(key)
         page = self._fetch_once(query, offset, limit)
         for attempt in range(1, RECHECKS + 1):
-            if not self._partial(page, expected):
+            if not self._partial(page, offset, limit, expected):
                 break
-            # Now and then 2dehands answers "0 results", or leaves out whole runs, and a moment
-            # later everything is back. Ask again before believing that the list got shorter.
+            # Now and then 2dehands leaves out whole runs, and a moment later everything is back.
+            # Ask again before believing that the list got shorter.
             log.info(
                 "2dehands: answer at offset %d has %d listing(s) of %s result(s) (expected about %s); asking again",
                 offset,
@@ -353,12 +356,16 @@ class TwoDehands(Source):
         return page
 
     @staticmethod
-    def _partial(page: Page, expected: Optional[int]) -> bool:
+    def _partial(page: Page, offset: int, limit: int, expected: Optional[int]) -> bool:
+        """Whether an answer looks like it is missing listings."""
         if page.raw_count == 0 and not page.total:
-            return True
-        if expected is None or page.total is None:
-            return False
-        return page.total < expected - max(SHRINK_SLACK, expected // 10)
+            return True  # "0 results"
+        if expected is not None and page.total is not None:
+            if page.total < expected - max(SHRINK_SLACK, expected // 10):
+                return True  # far fewer results than a moment ago
+        total = page.total if page.total is not None else expected
+        # the listings stop although the list goes on
+        return total is not None and page.raw_count < limit and offset + page.raw_count < total - SHRINK_SLACK
 
     def _fetch_once(self, query: dict[str, Any], offset: int, limit: int) -> Page:
         url = build_url(query, offset=offset, limit=limit)

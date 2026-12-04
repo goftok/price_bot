@@ -34,8 +34,8 @@ comparison against **otomoto.pl** (Poland).
   page 8 late in the day), and each gets new listings at its own start. The old bot only read the
   top, so it missed most listings. The bot now finds where each list starts and reads there, about
   one request per list per poll (see `price_bot/sources/twodehands.py`). Now and then 2dehands
-  answers with lists missing ("0 results", or only the small one on top) and a moment later
-  everything is back, so an answer with far fewer results than the last one is asked again first.
+  answers with lists missing (the listings stop early, or "0 results") and a moment later
+  everything is back, so such an answer is asked again before the bot believes it.
 * **Rate limits.** 2dehands blocks an address (HTTP 403) above roughly 100 requests per 5
   minutes. All requests to it go through one shared limiter (`RATE_LIMIT_2DEHANDS`); the audit
   only uses spare capacity. If it blocks the bot anyway (e.g. because other traffic shares the

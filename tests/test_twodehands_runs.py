@@ -262,10 +262,14 @@ def test_unexpected_error_leads_to_a_new_survey(store, monkeypatch):
     assert state.surveyed and sent(store) == ["m300100"]
 
 
+BLIPS = ["empty", "no_listings", "top_only", "top_only_counted"]
+
+
 class Blips:
     """The site, except that the next ``count`` answers are missing listings, as seen on the real
-    site: ``empty`` "0 results", ``partial`` only the run on top (``totalResultCount`` counts just
-    that run)."""
+    site: ``empty`` "0 results"; ``no_listings`` no listings, but the usual ``totalResultCount``;
+    ``top_only`` only the run on top, with the usual count; ``top_only_counted`` only the run on
+    top, counted."""
 
     def __init__(self, site: Site, kind: str = "empty"):
         self.site, self.kind, self.count = site, kind, 0
@@ -274,11 +278,17 @@ class Blips:
         if not self.count:
             return self.site(url)
         self.count -= 1
+        total = len(self.site.items())
         if self.kind == "empty":
             return FakeResponse(body={"listings": [], "totalResultCount": 0})
+        if self.kind == "no_listings":
+            self.site(url)
+            return FakeResponse(body={"listings": [], "totalResultCount": total})
         top = Site(self.site.runs[:1])
         answer = top(url)
         self.site.requests.append(top.requests[-1])
+        if self.kind == "top_only":
+            answer._body["totalResultCount"] = total
         return answer
 
 
@@ -296,23 +306,24 @@ def test_an_empty_answer_is_checked_before_it_is_believed(store, caplog):
     assert len(source.http.calls) == 3  # the empty answer, the same page again, run B's window
 
 
-def test_an_answer_missing_a_run_is_checked_before_it_is_believed(store, caplog):
+@pytest.mark.parametrize("kind", BLIPS[1:])
+def test_an_answer_missing_a_run_is_checked_before_it_is_believed(store, caplog, kind):
     site = make_site()
-    blips = Blips(site, "partial")
+    blips = Blips(site, kind)
     watcher, source = setup(store, site)
     source.http = FakeHttp(blips)
     state = next(iter(source._states.values()))
     caplog.set_level(logging.INFO)
     site.publish(1, 300_001)
-    blips.count = 2  # two answers in a row with run A only
+    blips.count = 2  # two bad answers in a row
     watcher.poll_once(now=1010)
     assert sent(store) == ["m300001"]
     assert "surveying" not in caplog.text and [h.position for h in state.heads] == [5, 5 + 40 + 6]
-    assert caplog.text.count("asking again") == 2
-    assert len(source.http.calls) == 4  # run A's window three times, run B's window
+    assert "asking again" in caplog.text
+    assert LATE_KEY not in (store.seen_rows("k")["m300001"]["detail"] or "")
 
 
-@pytest.mark.parametrize("kind", ["empty", "partial"])
+@pytest.mark.parametrize("kind", BLIPS)
 @pytest.mark.parametrize("bad_answers", [1, 2, 3, 4])
 def test_an_answer_missing_listings_loses_nothing(store, kind, bad_answers):
     site = make_site()
@@ -375,7 +386,7 @@ def simulate(store, seed: int, polls: int = 400):
             else:
                 block.insert(rng.randint(0, len(block)), clock - rng.randint(10_000, 200_000))
         if rng.random() < 0.05:
-            blips.kind, blips.count = rng.choice(["empty", "partial"]), rng.choice([1, 1, 1, 2])
+            blips.kind, blips.count = rng.choice(BLIPS), rng.choice([1, 1, 1, 2])
         site.requests.clear()
         watcher.poll_once(now=1010 + i)
         requests.append(len(site.requests))

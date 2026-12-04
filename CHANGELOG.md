@@ -62,9 +62,9 @@ Complete rewrite as the `price_bot` package.
   new, every following poll failed on it and nothing else was sent. Such text is now cleaned, and
   a listing that still can't be processed is skipped, reported to `ADMIN_CHAT_ID` and listed by
   the audit, instead of holding up the others.
-- 2dehands now and then (a few times an hour in the busy morning) answers "0 results", or only
-  the small list on top, for a moment. The bot asks again before believing it, instead of losing
-  track of the main list for a minute or two.
+- 2dehands now and then (several times an hour in the busy morning) answers with lists missing:
+  the listings stop early or are empty while the result count is as before, or it says "0
+  results". The bot asks again before believing it, instead of losing track of the main list.
 
 ### Added
 - Persistent state (SQLite): seen listings, delivery outbox with retries, catch-up after restarts.
