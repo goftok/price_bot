@@ -110,11 +110,14 @@ def test_settings_chat_ids(monkeypatch):
     assert Settings.from_env().chat_id("CHAT_ID5") == "dry-run:CHAT_ID5"
 
 
-def test_audit_asks_again_for_a_page_the_site_got_wrong(store, monkeypatch):
+@pytest.mark.parametrize("kind", ["wrong answer", "blocked"])
+def test_audit_asks_again_for_a_page_the_site_got_wrong(store, monkeypatch, kind):
     from price_bot import audit
+    from price_bot.http import FetchError
     from price_bot.sources.base import SourceError
 
     monkeypatch.setattr(audit, "RETRY_PAGE_S", 0)
+    monkeypatch.setattr(audit, "RETRY_BLOCKED_S", 0)
     base = [make_listing("m2", 2), make_listing("m1", 1)]
     source = ScriptedSource()
     run_bot(store, source, [base, [make_listing("m3", 3)] + base])
@@ -123,7 +126,7 @@ def test_audit_asks_again_for_a_page_the_site_got_wrong(store, monkeypatch):
     def flaky(query, page, *, audit=False):
         if failures:
             failures.pop()
-            raise SourceError("listings missing")
+            raise SourceError("listings missing") if kind == "wrong answer" else FetchError("HTTP 403", 403)
         return real(query, page, audit=audit)
 
     monkeypatch.setattr(source, "fetch_page", flaky)

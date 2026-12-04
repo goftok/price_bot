@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
-from price_bot.http import HttpClient, set_host_limit
+from price_bot.http import FetchError, HttpClient, set_host_limit
 from price_bot.models import Listing, Subscription
 from price_bot.sources import SOURCES
 from price_bot.sources.base import Page, Source, SourceError
@@ -46,6 +46,7 @@ AUDIT_REQUEST_INTERVAL_S = 2.0
 # missed, the bot checks again this much later.
 RECHECK_S = 5 * 60
 RETRY_PAGE_S = 10
+RETRY_BLOCKED_S = 60
 
 
 @dataclass
@@ -124,15 +125,17 @@ def crawl(source: Source, queries: list[dict], max_pages: int) -> list[list[List
 
 
 def _fetch_page(source: Source, query: dict, page_no: int, attempts: int = 3) -> Page:
-    """A page of the crawl; an answer the site got wrong (``SourceError``) is asked again a bit later."""
+    """A page of the crawl. An answer the site got wrong (``SourceError``) is asked again a bit
+    later; a block (HTTP 403, usually over within a minute) or a network error a minute later."""
     for attempt in range(1, attempts + 1):
         try:
             return source.fetch_page(query, page_no, audit=True)
-        except SourceError as exc:
-            if attempt == attempts:
+        except (SourceError, FetchError) as exc:
+            blocked = isinstance(exc, FetchError)
+            if attempt == attempts or (blocked and exc.status not in (None, 403) and exc.status < 500):
                 raise
             log.info("audit: %s page %d: %s; trying again", source.name, page_no, exc)
-            time.sleep(RETRY_PAGE_S)
+            time.sleep(RETRY_BLOCKED_S if blocked else RETRY_PAGE_S)
     raise AssertionError("unreachable")  # pragma: no cover
 
 
