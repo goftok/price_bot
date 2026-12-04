@@ -21,8 +21,9 @@ Facts this adapter relies on (checked against the live API, December 2026):
 * now and then (several times an hour in the busy morning) an answer is missing whole runs: the
   listings stop early (at the end of the small run on top, or none at all) while
   ``totalResultCount`` is as before, or it says "0 results". A moment later the full list is back.
-  Such answers are asked again before they are believed. A real last page ends exactly at
-  ``totalResultCount``
+  Such answers are asked again; if they persist, the poll fails and the next poll reads again.
+  Only when several polls in a row get them (about a minute) are they believed: that is the daily
+  reset. A real last page ends exactly at ``totalResultCount``
 
 How we find every new listing (``TwoDehands.collect``):
 
@@ -77,6 +78,9 @@ MAX_RUNS = 6
 # the list loses a handful of deleted listings, not more.
 SHRINK_SLACK = 5
 RECHECKS = 2
+# Still missing listings after the re-asks: the poll fails, and only when this many polls in a row
+# (about a minute with the back-off) get such answers are they believed (the daily reset).
+BELIEVE_AFTER_POLLS = 3
 
 TRANSMISSIONS = {"automaat": "automatic", "semi-automaat": "automatic", "handgeschakeld": "manual"}
 
@@ -321,6 +325,8 @@ class TwoDehands(Source):
         self.categories: dict[int, dict] = {}
         self._states: dict[str, _State] = {}
         self._totals: dict[str, int] = {}  # result count of the last answer, per query
+        self._doubted: dict[str, int] = {}  # polls in a row that ended on an answer missing listings
+        self._doubtful: set[str] = set()  # queries that got such an answer in the current poll
 
     def audit_queries(self, query: dict[str, Any], wide: bool = False) -> list[dict[str, Any]]:
         return [widen_date_filter(query) if wide else dict(query)]
@@ -351,20 +357,35 @@ class TwoDehands(Source):
             again = self._fetch_once(query, offset, limit)
             if (again.total or 0) >= (page.total or 0):
                 page = again
+        if self._partial(page, offset, limit, expected):
+            self._doubtful.add(key)
+            polls = self._doubted.get(key, 0) + 1
+            if polls < BELIEVE_AFTER_POLLS:
+                # Don't believe it yet: the list would seem to end here (or to have been reset), and
+                # the runs below would be lost. The poll fails and the next one reads again.
+                self._doubted[key] = polls
+                raise SourceError(
+                    f"2dehands keeps answering with listings missing (offset {offset}: {page.raw_count} listing(s), "
+                    f"{page.total} results, expected about {expected}); reading again on the next poll"
+                )
+            log.warning("2dehands: the same answer for %d polls (e.g. the daily reset of 'today'); believing it", polls)
         if page.total is not None:
             self._totals[key] = page.total
         return page
 
-    @staticmethod
-    def _partial(page: Page, offset: int, limit: int, expected: Optional[int]) -> bool:
+    @classmethod
+    def _partial(cls, page: Page, offset: int, limit: int, expected: Optional[int]) -> bool:
         """Whether an answer looks like it is missing listings."""
         if page.raw_count == 0 and not page.total:
             return True  # "0 results"
         if expected is not None and page.total is not None:
             if page.total < expected - max(SHRINK_SLACK, expected // 10):
                 return True  # far fewer results than a moment ago
-        total = page.total if page.total is not None else expected
-        # the listings stop although the list goes on
+        return cls._stops_early(page, offset, limit, page.total if page.total is not None else expected)
+
+    @staticmethod
+    def _stops_early(page: Page, offset: int, limit: int, total: Optional[int]) -> bool:
+        """The listings stop although the list goes on (a real last page ends at the result count)."""
         return total is not None and page.raw_count < limit and offset + page.raw_count < total - SHRINK_SLACK
 
     def _fetch_once(self, query: dict[str, Any], offset: int, limit: int) -> Page:
@@ -460,6 +481,8 @@ class TwoDehands(Source):
         state = self._state(query)
         state.polls += 1
         poll = _Poll(query, known=known)
+        key = self._key(query)
+        self._doubtful.discard(key)
         try:
             if not state.surveyed or not state.heads:  # no runs: the last survey saw an empty list
                 self._survey(poll, state)
@@ -476,6 +499,8 @@ class TwoDehands(Source):
         except Exception:
             state.surveyed = False  # whatever went wrong, start from a fresh survey next time
             raise
+        if key not in self._doubtful:
+            self._doubted.pop(key, None)  # a poll with only good answers
         return poll.scan
 
     def _survey(self, poll: _Poll, state: _State) -> None:

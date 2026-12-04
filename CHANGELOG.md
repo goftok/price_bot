@@ -67,7 +67,9 @@ Complete rewrite as the `price_bot` package.
   bot from reading the listings above it; they were only found by the background sweep.
 - 2dehands now and then (several times an hour in the busy morning) answers with lists missing:
   the listings stop early or are empty while the result count is as before, or it says "0
-  results". The bot asks again before believing it, instead of losing track of the main list.
+  results". The bot asks again, and if the answer persists the poll fails and the next one reads
+  again; only an answer that persists for about a minute (the daily reset) is believed. Before,
+  the bot lost track of the main list and had to survey it again (16 requests).
 
 ### Added
 - Persistent state (SQLite): seen listings, delivery outbox with retries, catch-up after restarts.

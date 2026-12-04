@@ -108,3 +108,24 @@ def test_settings_chat_ids(monkeypatch):
         settings.chat_id("CHAT_ID5")
     monkeypatch.setenv("DRY_RUN", "1")
     assert Settings.from_env().chat_id("CHAT_ID5") == "dry-run:CHAT_ID5"
+
+
+def test_audit_asks_again_for_a_page_the_site_got_wrong(store, monkeypatch):
+    from price_bot import audit
+    from price_bot.sources.base import SourceError
+
+    monkeypatch.setattr(audit, "RETRY_PAGE_S", 0)
+    base = [make_listing("m2", 2), make_listing("m1", 1)]
+    source = ScriptedSource()
+    run_bot(store, source, [base, [make_listing("m3", 3)] + base])
+    real, failures = source.fetch_page, [1, 1]
+
+    def flaky(query, page, *, audit=False):
+        if failures:
+            failures.pop()
+            raise SourceError("listings missing")
+        return real(query, page, audit=audit)
+
+    monkeypatch.setattr(source, "fetch_page", flaky)
+    (result,) = audit_search(store, WatchedSearch("k", "fake", {}, [CHEAP]), source, now=2000)
+    assert result.ok and (result.expected, result.delivered) == (1, 1)

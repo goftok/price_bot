@@ -9,7 +9,9 @@ import pytest
 
 from tests.conftest import FakeHttp, FakeResponse, make_listing
 from price_bot.models import Filters, Subscription
+from price_bot.http import FetchError
 from price_bot.sources import twodehands
+from price_bot.sources.base import SourceError
 from price_bot.sources.twodehands import TwoDehands, find_heads, window_for
 from price_bot.store import MATCHED
 from price_bot.watcher import LATE_KEY, Watcher
@@ -81,6 +83,14 @@ def setup(store, site: Site, **source_kw):
     watcher.poll_once(now=1000)  # baseline
     watcher.stats.polls = 1  # not deep
     return watcher, source
+
+
+def poll(watcher: Watcher, now: float) -> None:
+    """One poll as the watcher's loop runs it: a failed poll is retried by the next one."""
+    try:
+        watcher.poll_once(now=now)
+    except (FetchError, SourceError):
+        pass
 
 
 def sent(store) -> list[str]:
@@ -201,7 +211,8 @@ def test_daily_rollover_resurveys(store):
     site.runs[1] = (site.runs[1][0], site.runs[1][1][:10])
     site.publish(1, 300_100)
     site.publish(0, 300_200)
-    watcher.poll_once(now=1010)
+    for i in range(twodehands.BELIEVE_AFTER_POLLS):  # a drop that persists is believed after a few polls
+        poll(watcher, now=1010 + i)
     assert sorted(sent(store)) == ["m300100", "m300200"]
     state = next(iter(source._states.values()))
     assert [h.position for h in state.heads] == [5, site.position(300_100)]
@@ -353,14 +364,33 @@ def test_an_answer_missing_listings_loses_nothing(store, kind, bad_answers):
     site.publish(1, 300_001)
     blips.count = bad_answers
     for i in range(3):
-        watcher.poll_once(now=1010 + i)
+        poll(watcher, now=1010 + i)
     site.publish(1, 300_002)
-    watcher.poll_once(now=1020)
+    poll(watcher, now=1020)
     assert sorted(sent(store)) == ["m300000", "m300001", "m300002"]
     state = next(iter(source._states.values()))
     assert [h.position for h in state.heads] == [5, 5 + 41 + 6]
     rows = store.seen_rows("k")
     assert not any(LATE_KEY in (rows[i]["detail"] or "") for i in ["m300000", "m300001", "m300002"])
+
+
+@pytest.mark.parametrize("kind", ["no_listings", "top_only"])
+def test_listings_that_keep_stopping_early_fail_the_poll_but_keep_the_runs(store, caplog, kind):
+    site = make_site()
+    blips = Blips(site, kind)
+    watcher, source = setup(store, site)
+    source.http = FakeHttp(blips)
+    state = next(iter(source._states.values()))
+    heads = [h.position for h in state.heads]
+    site.publish(1, 300_001)
+    blips.count = 1_000
+    for i in range(twodehands.BELIEVE_AFTER_POLLS - 1):
+        with pytest.raises(SourceError, match="listings missing"):
+            watcher.poll_once(now=1010 + i)
+    assert [h.position for h in state.heads] == heads and "surveying" not in caplog.text
+    blips.count = 0  # the site is fine again
+    poll(watcher, now=1020)
+    assert sent(store) == ["m300001"] and LATE_KEY not in (store.seen_rows("k")["m300001"]["detail"] or "")
 
 
 # ------------------------------------------------------------------ a simulated day
@@ -409,9 +439,9 @@ def simulate(store, seed: int, polls: int = 400):
             run = promo_rng.choice([0, 1])
             site.runs[run][1].insert(promo_rng.randint(0, 3), Promo(clock - promo_rng.randint(50_000, 300_000)))
         if rng.random() < 0.05:
-            blips.kind, blips.count = rng.choice(BLIPS), rng.choice([1, 1, 1, 2])
+            blips.kind, blips.count = rng.choice(BLIPS), rng.choice([1, 1, 1, 2, 3, 4])
         site.requests.clear()
-        watcher.poll_once(now=1010 + i)
+        poll(watcher, now=1010 + i)
         requests.append(len(site.requests))
     for i in range(80):  # quiet time: the sweep covers the whole list
         watcher.poll_once(now=5000 + i)

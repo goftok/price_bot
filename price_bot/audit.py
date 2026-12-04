@@ -29,7 +29,7 @@ from typing import Any, Callable, Optional
 from price_bot.http import HttpClient, set_host_limit
 from price_bot.models import Listing, Subscription
 from price_bot.sources import SOURCES
-from price_bot.sources.base import Source
+from price_bot.sources.base import Page, Source, SourceError
 from price_bot.store import BASELINE, BELOW_FLOOR, ERROR, FAILED, PENDING, SENT, Store
 from price_bot.watcher import LATE_KEY
 
@@ -45,6 +45,7 @@ AUDIT_REQUEST_INTERVAL_S = 2.0
 # list further down is found by the next full read, every few minutes). Before reporting it as
 # missed, the bot checks again this much later.
 RECHECK_S = 5 * 60
+RETRY_PAGE_S = 10
 
 
 @dataclass
@@ -109,7 +110,7 @@ def crawl(source: Source, queries: list[dict], max_pages: int) -> list[list[List
         ordered: list[Listing] = []
         ids: set[str] = set()
         for page_no in range(max_pages):
-            page = source.fetch_page(query, page_no, audit=True)
+            page = _fetch_page(source, query, page_no)
             for listing in page.listings:
                 if listing.id not in ids:
                     ids.add(listing.id)
@@ -120,6 +121,19 @@ def crawl(source: Source, queries: list[dict], max_pages: int) -> list[list[List
             log.warning("audit: %s has more than %d pages; the oldest results were not checked", source.name, max_pages)
         results.append(ordered)
     return results
+
+
+def _fetch_page(source: Source, query: dict, page_no: int, attempts: int = 3) -> Page:
+    """A page of the crawl; an answer the site got wrong (``SourceError``) is asked again a bit later."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return source.fetch_page(query, page_no, audit=True)
+        except SourceError as exc:
+            if attempt == attempts:
+                raise
+            log.info("audit: %s page %d: %s; trying again", source.name, page_no, exc)
+            time.sleep(RETRY_PAGE_S)
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def audit_search(

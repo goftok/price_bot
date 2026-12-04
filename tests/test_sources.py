@@ -85,6 +85,7 @@ def test_twodehands_rejects_unexpected_shape():
 def test_twodehands_bad_listing_does_not_hide_others():
     page_json = load_fixture("twodehands_page.json")
     page_json["listings"].append({"no": "itemId"})
+    page_json["totalResultCount"] = len(page_json["listings"])  # the fixture is a trimmed page
     source = TwoDehands(FakeHttp(lambda url: FakeResponse(body=page_json)))
     page = source.fetch_page({}, 0)
     assert len(page.listings) == len(page_json["listings"]) - 1
