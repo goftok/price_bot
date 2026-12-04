@@ -55,6 +55,11 @@ Complete rewrite as the `price_bot` package.
   A6, ...); cars from 2026 raised "Year must be between 1900 and 2025"; unknown fuel types were
   searched as petrol; fixed PLN/EUR rate (now the daily NBP rate).
 - 2dehands seller info (account age, reviews) no longer worked after a page redesign.
+- A listing whose text was cut in the middle of an emoji could not be stored; since it stayed
+  new, every following poll failed on it and nothing else was sent. Such text is now cleaned, and
+  a listing that still can't be processed is skipped, reported to `ADMIN_CHAT_ID` and listed by
+  the audit, instead of holding up the others.
+- 2dehands now and then answers "0 results" for a moment; the bot asks again before believing it.
 
 ### Added
 - Persistent state (SQLite): seen listings, delivery outbox with retries, catch-up after restarts.
