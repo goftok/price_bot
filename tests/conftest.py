@@ -9,9 +9,15 @@ import pytest
 from price_bot.http import FetchError
 from price_bot.models import Listing
 from price_bot.sources.base import Page, Source
+from price_bot.sources.twodehands import TwoDehands
 from price_bot.store import Store
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _no_recheck_pause(monkeypatch):
+    monkeypatch.setattr(TwoDehands, "recheck_pause", 0)
 
 
 def load_fixture(name: str) -> Any:

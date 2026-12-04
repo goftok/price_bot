@@ -1,6 +1,7 @@
 """2dehands result lists are several newest-first runs back to back. These tests run the real
 TwoDehands source and Watcher against a simulated API with that shape."""
 
+import logging
 import random
 from urllib.parse import parse_qs, urlparse
 
@@ -262,17 +263,23 @@ def test_unexpected_error_leads_to_a_new_survey(store, monkeypatch):
 
 
 class Blips:
-    """The site, except that the next ``count`` answers are an empty list (seen once on the real site,
-    right before it blocked us)."""
+    """The site, except that the next ``count`` answers are missing listings, as seen on the real
+    site: ``empty`` "0 results", ``partial`` only the run on top (``totalResultCount`` counts just
+    that run)."""
 
-    def __init__(self, site: Site):
-        self.site, self.count = site, 0
+    def __init__(self, site: Site, kind: str = "empty"):
+        self.site, self.kind, self.count = site, kind, 0
 
     def __call__(self, url: str) -> FakeResponse:
-        if self.count:
-            self.count -= 1
+        if not self.count:
+            return self.site(url)
+        self.count -= 1
+        if self.kind == "empty":
             return FakeResponse(body={"listings": [], "totalResultCount": 0})
-        return self.site(url)
+        top = Site(self.site.runs[:1])
+        answer = top(url)
+        self.site.requests.append(top.requests[-1])
+        return answer
 
 
 def test_an_empty_answer_is_checked_before_it_is_believed(store, caplog):
@@ -289,15 +296,32 @@ def test_an_empty_answer_is_checked_before_it_is_believed(store, caplog):
     assert len(source.http.calls) == 3  # the empty answer, the same page again, run B's window
 
 
-@pytest.mark.parametrize("empty_answers", [1, 2, 3, 4])
-def test_an_empty_answer_loses_nothing(store, empty_answers):
+def test_an_answer_missing_a_run_is_checked_before_it_is_believed(store, caplog):
     site = make_site()
-    blips = Blips(site)
+    blips = Blips(site, "partial")
+    watcher, source = setup(store, site)
+    source.http = FakeHttp(blips)
+    state = next(iter(source._states.values()))
+    caplog.set_level(logging.INFO)
+    site.publish(1, 300_001)
+    blips.count = 2  # two answers in a row with run A only
+    watcher.poll_once(now=1010)
+    assert sent(store) == ["m300001"]
+    assert "surveying" not in caplog.text and [h.position for h in state.heads] == [5, 5 + 40 + 6]
+    assert caplog.text.count("asking again") == 2
+    assert len(source.http.calls) == 4  # run A's window three times, run B's window
+
+
+@pytest.mark.parametrize("kind", ["empty", "partial"])
+@pytest.mark.parametrize("bad_answers", [1, 2, 3, 4])
+def test_an_answer_missing_listings_loses_nothing(store, kind, bad_answers):
+    site = make_site()
+    blips = Blips(site, kind)
     watcher, source = setup(store, site)
     source.http = FakeHttp(blips)
     site.publish(0, 300_000)
     site.publish(1, 300_001)
-    blips.count = empty_answers
+    blips.count = bad_answers
     for i in range(3):
         watcher.poll_once(now=1010 + i)
     site.publish(1, 300_002)
@@ -314,7 +338,8 @@ def test_an_empty_answer_loses_nothing(store, empty_answers):
 
 def simulate(store, seed: int, polls: int = 400):
     """Random traffic: new listings in every run (most in the big one), bursts, deleted listings,
-    promoted blocks changing, and now and then a new listing that is promoted right away."""
+    promoted blocks changing, now and then a new listing that is promoted right away, and answers
+    that are missing listings ("0 results", or only the run on top)."""
     rng = random.Random(seed)
     clock = 2_473_000_000
     # like the real list late in the day: a sparse run on top, the main run, and a small third one
@@ -323,6 +348,8 @@ def simulate(store, seed: int, polls: int = 400):
     c = ([], [clock - 13 - i * 4_000 for i in range(30)])
     site = Site([a, b, c])
     watcher, source = setup(store, site, sweep_every=4, promoted_every=10)
+    blips = Blips(site)
+    source.http = FakeHttp(blips)
     published: list[int] = []
     requests: list[int] = []
     for i in range(polls):
@@ -347,6 +374,8 @@ def simulate(store, seed: int, polls: int = 400):
                 block.pop(rng.randrange(len(block)))
             else:
                 block.insert(rng.randint(0, len(block)), clock - rng.randint(10_000, 200_000))
+        if rng.random() < 0.05:
+            blips.kind, blips.count = rng.choice(["empty", "partial"]), rng.choice([1, 1, 1, 2])
         site.requests.clear()
         watcher.poll_once(now=1010 + i)
         requests.append(len(site.requests))
