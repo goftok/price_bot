@@ -406,16 +406,22 @@ class TwoDehands(Source):
         state = self._state(query)
         state.polls += 1
         poll = _Poll(query, known=known)
-        if not state.surveyed:
-            self._survey(poll, state)
-        else:
-            try:
-                self._follow_heads(poll, state, deep=deep)
-            except TrackingLost as exc:
-                log.warning("2dehands: %s; surveying the result list again", exc)
+        try:
+            if not state.surveyed:
                 self._survey(poll, state)
-        if state.polls % self.sweep_every == 0:
-            self._sweep(poll, state)
+            else:
+                try:
+                    self._follow_heads(poll, state, deep=deep)
+                except TrackingLost as exc:
+                    log.warning("2dehands: %s; surveying the result list again", exc)
+                    self._survey(poll, state)
+            if state.polls % self.sweep_every == 0:
+                self._sweep(poll, state)
+        except (FetchError, SourceError):
+            raise
+        except Exception:
+            state.surveyed = False  # whatever went wrong, start from a fresh survey next time
+            raise
         return poll.scan
 
     def _survey(self, poll: _Poll, state: _State) -> None:
@@ -561,6 +567,9 @@ class TwoDehands(Source):
         else:
             has_more = self._get(poll, state, offset, PAGE_SIZE).has_more
         entries = self._entries(poll, offset, offset + PAGE_SIZE)
+        if not entries:  # past the end of the list (it got shorter): start over
+            self._sweep_continues(state, [], 0)
+            return
 
         found = find_heads(entries, None if page_no == 0 else (state.sweep_context or []))
         for head in found:

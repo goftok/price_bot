@@ -236,6 +236,31 @@ def test_sweep_discovers_a_run_the_survey_did_not_reach(store, monkeypatch):
     assert "m400100" in sent(store)
 
 
+def test_sweep_starts_over_when_the_list_got_shorter(store):
+    site = make_site(a_organic=10, b_organic=80)
+    watcher, source = setup(store, site, sweep_every=1)
+    state = next(iter(source._states.values()))
+    state.sweep_page = 5  # beyond the end of the list now
+    watcher.poll_once(now=1010)
+    assert state.sweep_page == 0
+    watcher.poll_once(now=1020)
+    assert state.sweep_page == 1
+
+
+def test_unexpected_error_leads_to_a_new_survey(store, monkeypatch):
+    site = make_site()
+    watcher, source = setup(store, site)
+    state = next(iter(source._states.values()))
+    monkeypatch.setattr(source, "_follow_heads", lambda *a, **kw: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        watcher.poll_once(now=1010)
+    assert not state.surveyed
+    monkeypatch.undo()
+    site.publish(1, 300_100)
+    watcher.poll_once(now=1020)
+    assert state.surveyed and sent(store) == ["m300100"]
+
+
 def test_403_clears_cookies(store):
     http = FakeHttp(lambda url: FakeResponse(status=403, text="<h2>Request blocked.</h2>"))
     source = TwoDehands(http)
