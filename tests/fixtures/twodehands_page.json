@@ -1,0 +1,1271 @@
+{
+ "listings": [
+  {
+   "itemId": "m2473067290",
+   "title": "MINI Cooper Cabrio - Pack Chili",
+   "description": "Mini cooper d cabrio de 2011 pack chili - orange - 146.875 Km 1er propriétairetrès bien entretenueexcellent état intérieurnon fumeurkit pneus été avec jantes en alu black star bullet 17\" minikit ",
+   "categorySpecificDescription": "Mini cooper d cabrio de 2011 pack chili - orange - 146.875 Km 1er propriétairetrès bien entretenueexcellent état intérieurnon fumeurkit pneus été avec jantes en alu black star bullet 17\" minikit pneus hiver avec jantes tôles argentées d'origin...",
+   "thinContent": false,
+   "priceInfo": {
+    "priceCents": 580000,
+    "priceType": "MIN_BID"
+   },
+   "location": {
+    "cityName": "Huy",
+    "countryName": "België",
+    "distanceMeters": -1000,
+    "isBuyerLocation": false,
+    "onCountryLevel": false,
+    "abroad": false,
+    "latitude": 50.50880017866248,
+    "longitude": 5.222448632746422
+   },
+   "date": "Vandaag",
+   "imageUrls": [
+    "//images.2dehands.com/api/v1/hz-twh-pro-listing/images/c13cb3cd-880d-4200-abc5-33fa1b896282?rule=ecg_mp_eps$_82.jpg"
+   ],
+   "sellerInformation": {
+    "sellerId": 10000000,
+    "sellerName": "Jan",
+    "showSoiUrl": true,
+    "showWebsiteUrl": false,
+    "isVerified": false
+   },
+   "categoryId": 133,
+   "priorityProduct": "DAGTOPPER",
+   "videoOnVip": false,
+   "urgencyFeatureActive": false,
+   "napAvailable": false,
+   "attributes": [
+    {
+     "key": "constructionYear",
+     "value": "2011",
+     "values": [
+      "2011"
+     ]
+    },
+    {
+     "key": "mileage",
+     "value": "146875",
+     "unit": "km",
+     "values": [
+      "146875"
+     ]
+    },
+    {
+     "key": "fuel",
+     "value": "Diesel",
+     "values": [
+      "Diesel"
+     ]
+    },
+    {
+     "key": "transmission",
+     "value": "Handgeschakeld",
+     "values": [
+      "Handgeschakeld"
+     ]
+    },
+    {
+     "key": "body",
+     "value": "Cabriolet",
+     "values": [
+      "Cabriolet"
+     ]
+    },
+    {
+     "key": "model",
+     "value": "Cabrio",
+     "values": [
+      "Cabrio"
+     ]
+    },
+    {
+     "key": "options",
+     "value": "Start-stop-systeem",
+     "values": [
+      "Cruise Control",
+      "Climate control",
+      "Parkeersensor",
+      "Start-stop-systeem",
+      "Mistlampen",
+      "Radio",
+      "Open dak",
+      "Elektrische buitenspiegels",
+      "Zetelverwarming",
+      "Regensensor",
+      "ABS",
+      "Elektrische ramen",
+      "Isofix",
+      "Multifunctioneel stuurwiel",
+      "Lichtmetalen velgen",
+      "Boordcomputer",
+      "Automatische klimaatregeling",
+      "Airconditioning",
+      "Hill-Hold Control",
+      "Centrale vergrendeling"
+     ]
+    },
+    {
+     "key": "priceType",
+     "value": "Te koop",
+     "values": [
+      "Te koop"
+     ]
+    }
+   ],
+   "extendedAttributes": [],
+   "traits": [],
+   "verticals": [
+    "cars",
+    "mini",
+    "automotive"
+   ],
+   "pictures": [
+    {
+     "id": 0,
+     "mediaId": "",
+     "url": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c13cb3cd-880d-4200-abc5-33fa1b896282?rule=ecg_mp_eps$_#.jpg",
+     "extraSmallUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c13cb3cd-880d-4200-abc5-33fa1b896282?rule=ecg_mp_eps$_14.jpg",
+     "mediumUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c13cb3cd-880d-4200-abc5-33fa1b896282?rule=ecg_mp_eps$_82.jpg",
+     "largeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c13cb3cd-880d-4200-abc5-33fa1b896282?rule=ecg_mp_eps$_83.jpg",
+     "extraExtraLargeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c13cb3cd-880d-4200-abc5-33fa1b896282?rule=ecg_mp_eps$_85.jpg",
+     "aspectRatio": {
+      "width": 4,
+      "height": 3
+     }
+    }
+   ],
+   "searchType": "TokenMatch",
+   "reserved": false,
+   "l1CategoryId": 91,
+   "vipUrl": "/v/auto-s/mini/m2473067290-mini-cooper-cabrio-pack-chili",
+   "shortTitle": "Mini Cabrio",
+   "displayTitle": "Cooper - Pack Chili"
+  },
+  {
+   "itemId": "m2472985748",
+   "title": "Skoda Superb Combi 2.0 CR TDi Sportline DSG automaat zwart",
+   "description": "Goed onderhouden škoda superb combi sportline 2.0 Tdi met 150 pk en dsg-automatische versnellingsbak. Eerste inschrijving 2023. De wagen bevindt zich in uitstekende staat en beschikt over een volledig",
+   "categorySpecificDescription": "2023. De wagen bevindt zich in uitstekende staat en beschikt over een volledige officiële onderhoudshistoriek bij een erkende skoda-garage. Ongevalvrij. Car-pass, keuringsbewijs voor verkoop, zie foto's. Matrix led-koplampen adaptieve cruisecontro...",
+   "thinContent": false,
+   "priceInfo": {
+    "priceCents": 1940000,
+    "priceType": "MIN_BID"
+   },
+   "location": {
+    "cityName": "Boom",
+    "countryName": "België",
+    "distanceMeters": -1000,
+    "isBuyerLocation": false,
+    "onCountryLevel": false,
+    "abroad": false,
+    "latitude": 51.09356008577796,
+    "longitude": 4.372895698674345
+   },
+   "date": "Vandaag",
+   "imageUrls": [
+    "//images.2dehands.com/api/v1/hz-twh-pro-listing/images/12e6c68a-8172-46a9-bdd9-e419ddf4f79d?rule=ecg_mp_eps$_82.jpg"
+   ],
+   "sellerInformation": {
+    "sellerId": 10000001,
+    "sellerName": "Sofie Peeters",
+    "showSoiUrl": true,
+    "showWebsiteUrl": false,
+    "isVerified": false
+   },
+   "categoryId": 151,
+   "priorityProduct": "DAGTOPPER",
+   "videoOnVip": false,
+   "urgencyFeatureActive": false,
+   "napAvailable": false,
+   "attributes": [
+    {
+     "key": "carPassUrl",
+     "value": "https://public.car-pass.be/verify/2097-4423-2524",
+     "values": [
+      "https://public.car-pass.be/verify/2097-4423-2524"
+     ]
+    },
+    {
+     "key": "constructionYear",
+     "value": "2023",
+     "values": [
+      "2023"
+     ]
+    },
+    {
+     "key": "mileage",
+     "value": "139600",
+     "unit": "km",
+     "values": [
+      "139600"
+     ]
+    },
+    {
+     "key": "fuel",
+     "value": "Diesel",
+     "values": [
+      "Diesel"
+     ]
+    },
+    {
+     "key": "transmission",
+     "value": "Automaat",
+     "values": [
+      "Automaat"
+     ]
+    },
+    {
+     "key": "body",
+     "value": "Break",
+     "values": [
+      "Break"
+     ]
+    },
+    {
+     "key": "model",
+     "value": "Superb",
+     "values": [
+      "Superb"
+     ]
+    },
+    {
+     "key": "options",
+     "value": "Verwarmde buitenspiegels",
+     "values": [
+      "Adaptive Cruise Control",
+      "Trekhaak",
+      "Cruise Control",
+      "Parkeercamera",
+      "Climate control",
+      "Parkeersensor",
+      "Verwarmde buitenspiegels",
+      "Geheel digitaal combi-instrument",
+      "Elektrische koffer",
+      "Autonomous Driving",
+      "Radio",
+      "Lane Departure Warning",
+      "Dakrails",
+      "Elektrische buitenspiegels",
+      "Achteruitrijcamera",
+      "Regensensor",
+      "Lane Keeping Assist",
+      "Elektrische ramen",
+      "Traction-control",
+      "LED dagrijverlichting",
+      "Bluetooth",
+      "Emergency brake assist",
+      "Android Auto",
+      "Apple Carplay",
+      "Electronic Stability Program (ESP)",
+      "Start-stop-systeem",
+      "Inductieladen voor smartphones",
+      "Mistlampen",
+      "Bochtverlichting",
+      "Skiluik",
+      "Verkeersbordherkenning",
+      "Spraakbediening",
+      "Digitale radio-ontvangst",
+      "Metaalkleur",
+      "Multifunctioneel stuurwiel",
+      "Lichtmetalen velgen",
+      "Vermoeidheidsdetectie",
+      "Boordcomputer",
+      "Koplamp volledig LED",
+      "Adaptieve lichten",
+      "Navigatiesysteem",
+      "Automatische klimaatregeling",
+      "USB",
+      "Airconditioning",
+      "Airbags",
+      "Night view assist",
+      "Zetelverwarming",
+      "Elektrische stoelverstelling",
+      "Stuurwielverwarming",
+      "Dodehoekdetectie",
+      "Lichtsensor",
+      "Keyless entry",
+      "ABS",
+      "Elektronische parkeerrem",
+      "Centrale vergrendeling",
+      "LED verlichting"
+     ]
+    },
+    {
+     "key": "priceType",
+     "value": "Te koop",
+     "values": [
+      "Te koop"
+     ]
+    }
+   ],
+   "extendedAttributes": [],
+   "traits": [],
+   "verticals": [
+    "cars",
+    "skoda",
+    "automotive"
+   ],
+   "pictures": [
+    {
+     "id": 0,
+     "mediaId": "",
+     "url": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/12e6c68a-8172-46a9-bdd9-e419ddf4f79d?rule=ecg_mp_eps$_#.jpg",
+     "extraSmallUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/12e6c68a-8172-46a9-bdd9-e419ddf4f79d?rule=ecg_mp_eps$_14.jpg",
+     "mediumUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/12e6c68a-8172-46a9-bdd9-e419ddf4f79d?rule=ecg_mp_eps$_82.jpg",
+     "largeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/12e6c68a-8172-46a9-bdd9-e419ddf4f79d?rule=ecg_mp_eps$_83.jpg",
+     "extraExtraLargeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/12e6c68a-8172-46a9-bdd9-e419ddf4f79d?rule=ecg_mp_eps$_85.jpg",
+     "aspectRatio": {
+      "width": 1600,
+      "height": 913
+     }
+    }
+   ],
+   "searchType": "TokenMatch",
+   "reserved": false,
+   "l1CategoryId": 91,
+   "vipUrl": "/v/auto-s/skoda/m2472985748-skoda-superb-combi-2-0-cr-tdi-sportline-dsg-automaat-zwart",
+   "shortTitle": "Skoda Superb",
+   "displayTitle": "Combi 2.0 CR TDi Sportline DSG automaat zwart"
+  },
+  {
+   "itemId": "m2473176605",
+   "title": "BMW 320i Touring M Sport – Skyscraper Grau",
+   "description": "De wagen werd voor het eerst ingeschreven op <phone> en is steeds zorgvuldig behandeld. Hij werd volledig onderhouden bij een officiële bmw-dealer. Dankzij het m sport-pakket, de sportieve uitstral",
+   "categorySpecificDescription": "voor het eerst ingeschreven op <phone> en is steeds zorgvuldig behandeld. Hij werd volledig onderhouden bij een officiële bmw-dealer. Dankzij het m sport-pakket, de sportieve uitstraling en de uitgebreide comfort- en rijassistentiesystemen combineer...",
+   "thinContent": false,
+   "priceInfo": {
+    "priceCents": 3095000,
+    "priceType": "FIXED"
+   },
+   "location": {
+    "cityName": "Dendermonde",
+    "countryName": "België",
+    "distanceMeters": -1000,
+    "isBuyerLocation": false,
+    "onCountryLevel": false,
+    "abroad": false,
+    "latitude": 51.027564041544046,
+    "longitude": 4.090598295375833
+   },
+   "date": "Vandaag",
+   "imageUrls": [
+    "//images.2dehands.com/api/v1/hz-twh-pro-listing/images/c5fcabef-94a4-4512-b175-9ccfb131da9c?rule=ecg_mp_eps$_82.jpg"
+   ],
+   "sellerInformation": {
+    "sellerId": 10000002,
+    "sellerName": "Marc",
+    "showSoiUrl": true,
+    "showWebsiteUrl": false,
+    "isVerified": false
+   },
+   "categoryId": 96,
+   "priorityProduct": "DAGTOPPER",
+   "videoOnVip": false,
+   "urgencyFeatureActive": false,
+   "napAvailable": false,
+   "attributes": [
+    {
+     "key": "constructionYear",
+     "value": "2023",
+     "values": [
+      "2023"
+     ]
+    },
+    {
+     "key": "mileage",
+     "value": "83000",
+     "unit": "km",
+     "values": [
+      "83000"
+     ]
+    },
+    {
+     "key": "fuel",
+     "value": "Benzine",
+     "values": [
+      "Benzine"
+     ]
+    },
+    {
+     "key": "transmission",
+     "value": "Automaat",
+     "values": [
+      "Automaat"
+     ]
+    },
+    {
+     "key": "body",
+     "value": "Break",
+     "values": [
+      "Break"
+     ]
+    },
+    {
+     "key": "model",
+     "value": "3 Reeks",
+     "values": [
+      "3 Reeks"
+     ]
+    },
+    {
+     "key": "options",
+     "value": "Adaptive Cruise Control",
+     "values": [
+      "Adaptive Cruise Control",
+      "Cruise Control",
+      "Parkeercamera",
+      "Parkeersensor",
+      "Verwarmde buitenspiegels",
+      "Bluetooth",
+      "Elektrische koffer",
+      "Lederen bekleding",
+      "Sound system",
+      "Start-stop-systeem",
+      "Radio",
+      "Verkeersbordherkenning",
+      "Lane Departure Warning",
+      "Metaalkleur",
+      "Elektrische buitenspiegels",
+      "Achteruitrijcamera",
+      "Zetelverwarming",
+      "Regensensor",
+      "Elektrische ramen",
+      "Traction-control",
+      "Isofix",
+      "Mistlampen",
+      "Dakrails",
+      "Sportpakket",
+      "Multifunctioneel stuurwiel",
+      "Lichtmetalen velgen",
+      "Grootlichtassistent",
+      "Boordcomputer",
+      "Navigatiesysteem",
+      "Automatische klimaatregeling",
+      "USB",
+      "Airconditioning",
+      "Airbags",
+      "ABS",
+      "Alarm",
+      "Elektronische parkeerrem",
+      "Hill-Hold Control",
+      "Centrale vergrendeling"
+     ]
+    },
+    {
+     "key": "priceType",
+     "value": "Te koop",
+     "values": [
+      "Te koop"
+     ]
+    }
+   ],
+   "extendedAttributes": [],
+   "traits": [],
+   "verticals": [
+    "cars",
+    "automotive",
+    "bmw"
+   ],
+   "pictures": [
+    {
+     "id": 0,
+     "mediaId": "",
+     "url": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c5fcabef-94a4-4512-b175-9ccfb131da9c?rule=ecg_mp_eps$_#.jpg",
+     "extraSmallUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c5fcabef-94a4-4512-b175-9ccfb131da9c?rule=ecg_mp_eps$_14.jpg",
+     "mediumUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c5fcabef-94a4-4512-b175-9ccfb131da9c?rule=ecg_mp_eps$_82.jpg",
+     "largeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c5fcabef-94a4-4512-b175-9ccfb131da9c?rule=ecg_mp_eps$_83.jpg",
+     "extraExtraLargeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/c5fcabef-94a4-4512-b175-9ccfb131da9c?rule=ecg_mp_eps$_85.jpg",
+     "aspectRatio": {
+      "width": 4,
+      "height": 3
+     }
+    }
+   ],
+   "searchType": "TokenMatch",
+   "reserved": false,
+   "l1CategoryId": 91,
+   "vipUrl": "/v/auto-s/bmw/m2473176605-bmw-320i-touring-m-sport-skyscraper-grau",
+   "shortTitle": "BMW 3 Reeks",
+   "displayTitle": "320i Touring M Sport – Skyscraper Grau"
+  },
+  {
+   "itemId": "m2473215635",
+   "title": "Seat Arona Essence GPS-camera met virtuele cockpit",
+   "description": "Stoel arona <phone> cm3 85 kw 122.300 Kilometer staat van nikkel actuele onderhoudsbeurten distributeur ok virtuele cockpit carplay achteruitkijkcamera automatische airconditioning cruisecontrol de",
+   "categorySpecificDescription": "Stoel arona <phone> cm3 85 kw 122.300 Kilometer staat van nikkel actuele onderhoudsbeurten distributeur ok virtuele cockpit carplay achteruitkijkcamera automatische airconditioning cruisecontrol de snelheidsimitator trekhaak velgen verkocht met re...",
+   "thinContent": false,
+   "priceInfo": {
+    "priceCents": 990000,
+    "priceType": "FIXED"
+   },
+   "location": {
+    "cityName": "Fleurus",
+    "countryName": "België",
+    "distanceMeters": -1000,
+    "isBuyerLocation": false,
+    "onCountryLevel": false,
+    "abroad": false,
+    "latitude": 50.470951952289795,
+    "longitude": 4.528072260918775
+   },
+   "date": "Vandaag",
+   "imageUrls": [
+    "//images.2dehands.com/api/v1/hz-twh-pro-listing/images/d8383024-4aec-4037-b377-694f6a5e8d17?rule=ecg_mp_eps$_82.jpg"
+   ],
+   "sellerInformation": {
+    "sellerId": 10000003,
+    "sellerName": "Lies V",
+    "showSoiUrl": true,
+    "showWebsiteUrl": false,
+    "isVerified": false
+   },
+   "categoryId": 150,
+   "priorityProduct": "NONE",
+   "videoOnVip": false,
+   "urgencyFeatureActive": false,
+   "napAvailable": false,
+   "attributes": [
+    {
+     "key": "fuel",
+     "value": "Benzine",
+     "values": [
+      "Benzine"
+     ]
+    },
+    {
+     "key": "transmission",
+     "value": "Automaat",
+     "values": [
+      "Automaat"
+     ]
+    },
+    {
+     "key": "model",
+     "value": "Arona",
+     "values": [
+      "Arona"
+     ]
+    },
+    {
+     "key": "options",
+     "value": "Achteruitrijcamera",
+     "values": [
+      "Achteruitrijcamera"
+     ]
+    },
+    {
+     "key": "priceType",
+     "value": "Te koop",
+     "values": [
+      "Te koop"
+     ]
+    }
+   ],
+   "extendedAttributes": [],
+   "traits": [],
+   "verticals": [
+    "seat",
+    "cars",
+    "automotive"
+   ],
+   "pictures": [
+    {
+     "id": 0,
+     "mediaId": "",
+     "url": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/d8383024-4aec-4037-b377-694f6a5e8d17?rule=ecg_mp_eps$_#.jpg",
+     "extraSmallUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/d8383024-4aec-4037-b377-694f6a5e8d17?rule=ecg_mp_eps$_14.jpg",
+     "mediumUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/d8383024-4aec-4037-b377-694f6a5e8d17?rule=ecg_mp_eps$_82.jpg",
+     "largeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/d8383024-4aec-4037-b377-694f6a5e8d17?rule=ecg_mp_eps$_83.jpg",
+     "extraExtraLargeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/d8383024-4aec-4037-b377-694f6a5e8d17?rule=ecg_mp_eps$_85.jpg",
+     "aspectRatio": {
+      "width": 803,
+      "height": 602
+     }
+    }
+   ],
+   "searchType": "TokenMatch",
+   "reserved": false,
+   "l1CategoryId": 91,
+   "vipUrl": "/v/auto-s/seat/m2473215635-seat-arona-essence-gps-camera-met-virtuele-cockpit",
+   "shortTitle": "Seat Arona",
+   "displayTitle": "Essence GPS-camera met virtuele cockpit"
+  },
+  {
+   "itemId": "m2473215214",
+   "title": "Opel Zafira Tourer",
+   "description": "Monospace diesel de 2013 en très bon état général, fiable et parfaitement fonctionnel. 312 665 Km moteur 2.0 Diesel – 131 ch (96 kw) boîte manuelle 6 vitesses 5 places – 5 portes consommation mixte : ",
+   "categorySpecificDescription": "Monospace diesel de 2013 en très bon état général, fiable et parfaitement fonctionnel. 312 665 Km moteur 2.0 Diesel – 131 ch (96 kw) boîte manuelle 6 vitesses 5 places – 5 portes consommation mixte : 5,4 l/100 km norme euro 5 couleur grise, intérieur...",
+   "thinContent": false,
+   "priceInfo": {
+    "priceCents": 0,
+    "priceType": "FAST_BID"
+   },
+   "location": {
+    "cityName": "Mons",
+    "countryName": "België",
+    "distanceMeters": -1000,
+    "isBuyerLocation": false,
+    "onCountryLevel": false,
+    "abroad": false,
+    "latitude": 50.45623083747242,
+    "longitude": 3.9637233856259875
+   },
+   "date": "Vandaag",
+   "imageUrls": [
+    "//images.2dehands.com/api/v1/hz-twh-pro-listing/images/841e09be-90a0-46c9-846f-382118f3179b?rule=ecg_mp_eps$_82.jpg"
+   ],
+   "sellerInformation": {
+    "sellerId": 10000004,
+    "sellerName": "Tom",
+    "showSoiUrl": true,
+    "showWebsiteUrl": false,
+    "isVerified": false
+   },
+   "categoryId": 138,
+   "priorityProduct": "NONE",
+   "videoOnVip": false,
+   "urgencyFeatureActive": false,
+   "napAvailable": false,
+   "attributes": [
+    {
+     "key": "constructionYear",
+     "value": "2013",
+     "values": [
+      "2013"
+     ]
+    },
+    {
+     "key": "mileage",
+     "value": "312665",
+     "unit": "km",
+     "values": [
+      "312665"
+     ]
+    },
+    {
+     "key": "fuel",
+     "value": "Diesel",
+     "values": [
+      "Diesel"
+     ]
+    },
+    {
+     "key": "transmission",
+     "value": "Handgeschakeld",
+     "values": [
+      "Handgeschakeld"
+     ]
+    },
+    {
+     "key": "body",
+     "value": "Monovolume",
+     "values": [
+      "Monovolume"
+     ]
+    },
+    {
+     "key": "model",
+     "value": "Zafira",
+     "values": [
+      "Zafira"
+     ]
+    },
+    {
+     "key": "options",
+     "value": "Adaptive Cruise Control",
+     "values": [
+      "Adaptive Cruise Control",
+      "Trekhaak",
+      "Cruise Control",
+      "Parkeersensor",
+      "Geheel digitaal combi-instrument",
+      "Sound system",
+      "Mistlampen",
+      "Elektrische buitenspiegels",
+      "Achteruitrijcamera",
+      "ABS",
+      "Centrale vergrendeling",
+      "Elektrische ramen",
+      "Isofix",
+      "Bluetooth",
+      "Android Auto",
+      "Boordcomputer",
+      "Navigatiesysteem",
+      "USB",
+      "Airconditioning",
+      "Airbags"
+     ]
+    },
+    {
+     "key": "priceType",
+     "value": "Te koop",
+     "values": [
+      "Te koop"
+     ]
+    }
+   ],
+   "extendedAttributes": [],
+   "traits": [],
+   "verticals": [
+    "cars",
+    "opel",
+    "automotive"
+   ],
+   "pictures": [
+    {
+     "id": 0,
+     "mediaId": "",
+     "url": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/841e09be-90a0-46c9-846f-382118f3179b?rule=ecg_mp_eps$_#.jpg",
+     "extraSmallUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/841e09be-90a0-46c9-846f-382118f3179b?rule=ecg_mp_eps$_14.jpg",
+     "mediumUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/841e09be-90a0-46c9-846f-382118f3179b?rule=ecg_mp_eps$_82.jpg",
+     "largeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/841e09be-90a0-46c9-846f-382118f3179b?rule=ecg_mp_eps$_83.jpg",
+     "extraExtraLargeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/841e09be-90a0-46c9-846f-382118f3179b?rule=ecg_mp_eps$_85.jpg",
+     "aspectRatio": {
+      "width": 1003,
+      "height": 1024
+     }
+    }
+   ],
+   "searchType": "TokenMatch",
+   "reserved": false,
+   "l1CategoryId": 91,
+   "vipUrl": "/v/auto-s/opel/m2473215214-opel-zafira-tourer",
+   "shortTitle": "Opel Zafira",
+   "displayTitle": "Tourer"
+  },
+  {
+   "itemId": "m2473212324",
+   "title": "BMW 118i Garantie",
+   "description": "Très belle bmw 118i en excellent état, intérieur et extérieur soignés. - Garantie 12 mois - entretien effectué avant la vente - nouveau contrôle technique - prête à immatriculer et à prendre la route ",
+   "categorySpecificDescription": "Très belle bmw 118i en excellent état, intérieur et extérieur soignés. - Garantie 12 mois - entretien effectué avant la vente - nouveau contrôle technique - prête à immatriculer et à prendre la route véhicule propre et bien entretenu. À Voir sans hésitatio...",
+   "thinContent": false,
+   "priceInfo": {
+    "priceCents": 1049500,
+    "priceType": "FIXED"
+   },
+   "location": {
+    "cityName": "Alleur",
+    "countryName": "België",
+    "distanceMeters": -1000,
+    "isBuyerLocation": false,
+    "onCountryLevel": false,
+    "abroad": false,
+    "latitude": 50.692584140956875,
+    "longitude": 5.500767211099792
+   },
+   "date": "Vandaag",
+   "imageUrls": [
+    "//images.2dehands.com/api/v1/hz-twh-pro-listing/images/f7ed4841-f5cf-4ff9-9195-d4eda6d56d54?rule=ecg_mp_eps$_82.jpg"
+   ],
+   "sellerInformation": {
+    "sellerId": 10000005,
+    "sellerName": "An",
+    "showSoiUrl": true,
+    "showWebsiteUrl": false,
+    "isVerified": false
+   },
+   "categoryId": 96,
+   "priorityProduct": "NONE",
+   "videoOnVip": false,
+   "urgencyFeatureActive": false,
+   "napAvailable": false,
+   "attributes": [
+    {
+     "key": "carPassUrl",
+     "value": "https://public.car-pass.be/vhr/88a75f3b-8637-43db-9bf5-05066cf2eb2d",
+     "values": [
+      "https://public.car-pass.be/vhr/88a75f3b-8637-43db-9bf5-05066cf2eb2d"
+     ]
+    },
+    {
+     "key": "constructionYear",
+     "value": "2018",
+     "values": [
+      "2018"
+     ]
+    },
+    {
+     "key": "mileage",
+     "value": "112700",
+     "unit": "km",
+     "values": [
+      "112700"
+     ]
+    },
+    {
+     "key": "fuel",
+     "value": "Benzine",
+     "values": [
+      "Benzine"
+     ]
+    },
+    {
+     "key": "transmission",
+     "value": "Handgeschakeld",
+     "values": [
+      "Handgeschakeld"
+     ]
+    },
+    {
+     "key": "body",
+     "value": "Stadsauto",
+     "values": [
+      "Stadsauto"
+     ]
+    },
+    {
+     "key": "model",
+     "value": "1 Reeks",
+     "values": [
+      "1 Reeks"
+     ]
+    },
+    {
+     "key": "options",
+     "value": "Start-stop-systeem",
+     "values": [
+      "Cruise Control",
+      "Parkeersensor",
+      "Start-stop-systeem",
+      "Radio",
+      "Metaalkleur",
+      "Elektrische buitenspiegels",
+      "Regensensor",
+      "Centrale vergrendeling",
+      "Elektrische ramen",
+      "Isofix",
+      "LED dagrijverlichting",
+      "Bluetooth",
+      "Android Auto",
+      "Apple Carplay",
+      "Electronic Stability Program (ESP)",
+      "Multifunctioneel stuurwiel",
+      "Lichtmetalen velgen",
+      "Boordcomputer",
+      "Navigatiesysteem",
+      "Automatische klimaatregeling",
+      "USB",
+      "Airconditioning",
+      "Airbags",
+      "Lichtsensor"
+     ]
+    },
+    {
+     "key": "priceType",
+     "value": "Te koop",
+     "values": [
+      "Te koop"
+     ]
+    }
+   ],
+   "extendedAttributes": [],
+   "traits": [],
+   "verticals": [
+    "cars",
+    "automotive",
+    "bmw"
+   ],
+   "pictures": [
+    {
+     "id": 0,
+     "mediaId": "",
+     "url": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/f7ed4841-f5cf-4ff9-9195-d4eda6d56d54?rule=ecg_mp_eps$_#.jpg",
+     "extraSmallUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/f7ed4841-f5cf-4ff9-9195-d4eda6d56d54?rule=ecg_mp_eps$_14.jpg",
+     "mediumUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/f7ed4841-f5cf-4ff9-9195-d4eda6d56d54?rule=ecg_mp_eps$_82.jpg",
+     "largeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/f7ed4841-f5cf-4ff9-9195-d4eda6d56d54?rule=ecg_mp_eps$_83.jpg",
+     "extraExtraLargeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/f7ed4841-f5cf-4ff9-9195-d4eda6d56d54?rule=ecg_mp_eps$_85.jpg",
+     "aspectRatio": {
+      "width": 4,
+      "height": 3
+     }
+    }
+   ],
+   "searchType": "TokenMatch",
+   "reserved": false,
+   "l1CategoryId": 91,
+   "vipUrl": "/v/auto-s/bmw/m2473212324-bmw-118i-garantie",
+   "shortTitle": "BMW 1 Reeks",
+   "displayTitle": "118i Garantie"
+  },
+  {
+   "itemId": "m2473210495",
+   "title": "VW Golf 4 bwj: 2003 5deurs 1.6 automaat versnellingsbak",
+   "description": "Vw golf 4 bwj: 2003 5deurs 1.6I automaat versnellingsbak. Wagen heeft 159.300Km en is goede staat. Enkel bellen of whatsapp alsjeblieft <phone> mails worden niet behandeld",
+   "categorySpecificDescription": "Vw golf 4 bwj: 2003 5deurs 1.6I automaat versnellingsbak. Wagen heeft 159.300Km en is goede staat. Enkel bellen of whatsapp alsjeblieft <phone> mails worden niet behandeld",
+   "thinContent": true,
+   "priceInfo": {
+    "priceCents": 380000,
+    "priceType": "FIXED"
+   },
+   "location": {
+    "cityName": "Gent",
+    "countryName": "België",
+    "distanceMeters": -1000,
+    "isBuyerLocation": false,
+    "onCountryLevel": false,
+    "abroad": false,
+    "latitude": 51.0742578827545,
+    "longitude": 3.7296598138103576
+   },
+   "date": "Vandaag",
+   "imageUrls": [
+    "//images.2dehands.com/api/v1/hz-twh-pro-listing/images/b5dc360a-bd99-4e99-956b-65811dfdf547?rule=ecg_mp_eps$_82.jpg"
+   ],
+   "sellerInformation": {
+    "sellerId": 10000006,
+    "sellerName": "Karel D",
+    "showSoiUrl": true,
+    "showWebsiteUrl": false,
+    "isVerified": false
+   },
+   "categoryId": 157,
+   "priorityProduct": "NONE",
+   "videoOnVip": false,
+   "urgencyFeatureActive": false,
+   "napAvailable": false,
+   "attributes": [
+    {
+     "key": "fuel",
+     "value": "Benzine",
+     "values": [
+      "Benzine"
+     ]
+    },
+    {
+     "key": "transmission",
+     "value": "Automaat",
+     "values": [
+      "Automaat"
+     ]
+    },
+    {
+     "key": "body",
+     "value": "Berline",
+     "values": [
+      "Berline"
+     ]
+    },
+    {
+     "key": "model",
+     "value": "Golf",
+     "values": [
+      "Golf"
+     ]
+    },
+    {
+     "key": "options",
+     "value": "Elektrische ramen",
+     "values": [
+      "Cruise Control",
+      "Elektrische ramen",
+      "Bluetooth",
+      "Apple Carplay",
+      "Lichtmetalen velgen",
+      "Boordcomputer",
+      "Elektrische buitenspiegels",
+      "Automatische klimaatregeling",
+      "USB",
+      "Airconditioning",
+      "Airbags",
+      "ABS",
+      "Alarm"
+     ]
+    },
+    {
+     "key": "priceType",
+     "value": "Te koop",
+     "values": [
+      "Te koop"
+     ]
+    }
+   ],
+   "extendedAttributes": [],
+   "traits": [],
+   "verticals": [
+    "cars",
+    "volkswagen",
+    "automotive"
+   ],
+   "pictures": [
+    {
+     "id": 0,
+     "mediaId": "",
+     "url": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/b5dc360a-bd99-4e99-956b-65811dfdf547?rule=ecg_mp_eps$_#.jpg",
+     "extraSmallUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/b5dc360a-bd99-4e99-956b-65811dfdf547?rule=ecg_mp_eps$_14.jpg",
+     "mediumUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/b5dc360a-bd99-4e99-956b-65811dfdf547?rule=ecg_mp_eps$_82.jpg",
+     "largeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/b5dc360a-bd99-4e99-956b-65811dfdf547?rule=ecg_mp_eps$_83.jpg",
+     "extraExtraLargeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/b5dc360a-bd99-4e99-956b-65811dfdf547?rule=ecg_mp_eps$_85.jpg",
+     "aspectRatio": {
+      "width": 803,
+      "height": 602
+     }
+    }
+   ],
+   "searchType": "TokenMatch",
+   "reserved": false,
+   "l1CategoryId": 91,
+   "vipUrl": "/v/auto-s/volkswagen/m2473210495-vw-golf-4-bwj-2003-5deurs-1-6-automaat-versnellingsbak",
+   "shortTitle": "Volkswagen Golf",
+   "displayTitle": "VW 4 bwj: 2003 5deurs 1.6 automaat versnellingsbak"
+  },
+  {
+   "itemId": "m2473210405",
+   "title": "Citroen berlingo 2019",
+   "description": "Heeft u vragen? Stel ze gerust gr",
+   "categorySpecificDescription": "Heeft u vragen? Stel ze gerust gr",
+   "thinContent": true,
+   "priceInfo": {
+    "priceCents": 950000,
+    "priceType": "FIXED"
+   },
+   "location": {
+    "cityName": "Nevele",
+    "countryName": "België",
+    "distanceMeters": -1000,
+    "isBuyerLocation": false,
+    "onCountryLevel": false,
+    "abroad": false,
+    "latitude": 51.057861512545244,
+    "longitude": 3.553767062450191
+   },
+   "date": "Vandaag",
+   "imageUrls": [
+    "//images.2dehands.com/api/v1/hz-twh-pro-listing/images/7adbb06b-42e9-4939-9a49-94df81404fe3?rule=ecg_mp_eps$_82.jpg"
+   ],
+   "sellerInformation": {
+    "sellerId": 10000007,
+    "sellerName": "Eva",
+    "showSoiUrl": true,
+    "showWebsiteUrl": false,
+    "isVerified": false
+   },
+   "categoryId": 95,
+   "priorityProduct": "NONE",
+   "videoOnVip": false,
+   "urgencyFeatureActive": false,
+   "napAvailable": false,
+   "attributes": [
+    {
+     "key": "constructionYear",
+     "value": "2019",
+     "values": [
+      "2019"
+     ]
+    },
+    {
+     "key": "mileage",
+     "value": "1415002",
+     "unit": "km",
+     "values": [
+      "1415002"
+     ]
+    },
+    {
+     "key": "fuel",
+     "value": "Diesel",
+     "values": [
+      "Diesel"
+     ]
+    },
+    {
+     "key": "transmission",
+     "value": "Handgeschakeld",
+     "values": [
+      "Handgeschakeld"
+     ]
+    },
+    {
+     "key": "priceType",
+     "value": "Te koop",
+     "values": [
+      "Te koop"
+     ]
+    }
+   ],
+   "extendedAttributes": [],
+   "traits": [],
+   "verticals": [
+    "cars",
+    "automotive",
+    "vans"
+   ],
+   "pictures": [
+    {
+     "id": 0,
+     "mediaId": "",
+     "url": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/7adbb06b-42e9-4939-9a49-94df81404fe3?rule=ecg_mp_eps$_#.jpg",
+     "extraSmallUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/7adbb06b-42e9-4939-9a49-94df81404fe3?rule=ecg_mp_eps$_14.jpg",
+     "mediumUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/7adbb06b-42e9-4939-9a49-94df81404fe3?rule=ecg_mp_eps$_82.jpg",
+     "largeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/7adbb06b-42e9-4939-9a49-94df81404fe3?rule=ecg_mp_eps$_83.jpg",
+     "extraExtraLargeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/7adbb06b-42e9-4939-9a49-94df81404fe3?rule=ecg_mp_eps$_85.jpg",
+     "aspectRatio": {
+      "width": 3,
+      "height": 4
+     }
+    }
+   ],
+   "searchType": "TokenMatch",
+   "reserved": false,
+   "l1CategoryId": 91,
+   "vipUrl": "/v/auto-s/bestelwagens-en-lichte-vracht/m2473210405-citroen-berlingo-2019"
+  },
+  {
+   "itemId": "m2473209478",
+   "title": "Volvo xc60 D4 R line",
+   "description": "Deze wagen is van bouwjaar 2019 en heeft momenteel 201.000 Km op de teller. De auto verkeert in goede staat en heeft altijd goed gereden. Ondanks de kilometerstand heeft de wagen nooit problemen gehad",
+   "categorySpecificDescription": "Deze wagen is van bouwjaar 2019 en heeft momenteel 201.000 Km op de teller. De auto verkeert in goede staat en heeft altijd goed gereden. Ondanks de kilometerstand heeft de wagen nooit problemen gehad en is hij steeds betrouwbaar geweest. Een comfort...",
+   "thinContent": false,
+   "priceInfo": {
+    "priceCents": 1650000,
+    "priceType": "FIXED"
+   },
+   "location": {
+    "cityName": "Antwerpen",
+    "countryName": "België",
+    "distanceMeters": -1000,
+    "isBuyerLocation": false,
+    "onCountryLevel": false,
+    "abroad": false,
+    "latitude": 51.279576370437304,
+    "longitude": 4.348045887920377
+   },
+   "date": "Vandaag",
+   "imageUrls": [
+    "//images.2dehands.com/api/v1/hz-twh-pro-listing/images/4c3dea6f-a9ff-45ad-b44e-1b385147a97f?rule=ecg_mp_eps$_82.jpg"
+   ],
+   "sellerInformation": {
+    "sellerId": 10000008,
+    "sellerName": "Pieter",
+    "showSoiUrl": true,
+    "showWebsiteUrl": false,
+    "isVerified": false
+   },
+   "categoryId": 158,
+   "priorityProduct": "NONE",
+   "videoOnVip": false,
+   "urgencyFeatureActive": false,
+   "napAvailable": false,
+   "attributes": [
+    {
+     "key": "model",
+     "value": "XC60",
+     "values": [
+      "XC60"
+     ]
+    },
+    {
+     "key": "priceType",
+     "value": "Te koop",
+     "values": [
+      "Te koop"
+     ]
+    }
+   ],
+   "extendedAttributes": [],
+   "traits": [],
+   "verticals": [
+    "cars",
+    "automotive",
+    "volvo"
+   ],
+   "pictures": [
+    {
+     "id": 0,
+     "mediaId": "",
+     "url": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/4c3dea6f-a9ff-45ad-b44e-1b385147a97f?rule=ecg_mp_eps$_#.jpg",
+     "extraSmallUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/4c3dea6f-a9ff-45ad-b44e-1b385147a97f?rule=ecg_mp_eps$_14.jpg",
+     "mediumUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/4c3dea6f-a9ff-45ad-b44e-1b385147a97f?rule=ecg_mp_eps$_82.jpg",
+     "largeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/4c3dea6f-a9ff-45ad-b44e-1b385147a97f?rule=ecg_mp_eps$_83.jpg",
+     "extraExtraLargeUrl": "https://images.2dehands.com/api/v1/hz-twh-pro-listing/images/4c3dea6f-a9ff-45ad-b44e-1b385147a97f?rule=ecg_mp_eps$_85.jpg",
+     "aspectRatio": {
+      "width": 9,
+      "height": 16
+     }
+    }
+   ],
+   "searchType": "TokenMatch",
+   "reserved": false,
+   "l1CategoryId": 91,
+   "vipUrl": "/v/auto-s/volvo/m2473209478-volvo-xc60-d4-r-line",
+   "shortTitle": "Volvo XC60",
+   "displayTitle": "D4 R line"
+  }
+ ],
+ "totalResultCount": 1515,
+ "maxAllowedPageNumber": 16,
+ "hasErrors": false,
+ "searchCategoryOptions": [
+  {
+   "fullName": "Auto's",
+   "id": 91,
+   "key": "auto-s",
+   "name": "Auto's"
+  },
+  {
+   "fullName": "Bestelwagens en Lichte vracht",
+   "id": 95,
+   "key": "bestelwagens-en-lichte-vracht",
+   "name": "Bestelwagens en Lichte vracht",
+   "parentId": 91,
+   "parentKey": "auto-s"
+  },
+  {
+   "fullName": "BMW",
+   "id": 96,
+   "key": "bmw",
+   "name": "BMW",
+   "parentId": 91,
+   "parentKey": "auto-s"
+  },
+  {
+   "fullName": "Mini",
+   "id": 133,
+   "key": "mini",
+   "name": "Mini",
+   "parentId": 91,
+   "parentKey": "auto-s"
+  },
+  {
+   "fullName": "Opel",
+   "id": 138,
+   "key": "opel",
+   "name": "Opel",
+   "parentId": 91,
+   "parentKey": "auto-s"
+  },
+  {
+   "fullName": "Seat",
+   "id": 150,
+   "key": "seat",
+   "name": "Seat",
+   "parentId": 91,
+   "parentKey": "auto-s"
+  },
+  {
+   "fullName": "Skoda",
+   "id": 151,
+   "key": "skoda",
+   "name": "Skoda",
+   "parentId": 91,
+   "parentKey": "auto-s"
+  },
+  {
+   "fullName": "Volkswagen",
+   "id": 157,
+   "key": "volkswagen",
+   "name": "Volkswagen",
+   "parentId": 91,
+   "parentKey": "auto-s"
+  },
+  {
+   "fullName": "Volvo",
+   "id": 158,
+   "key": "volvo",
+   "name": "Volvo",
+   "parentId": 91,
+   "parentKey": "auto-s"
+  }
+ ]
+}

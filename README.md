@@ -1,75 +1,123 @@
 # Price Bot
 
-This is a simple bot that can be used to track ads on Marktplaats.nl and 2dehands.be. Bot will send you a message on Telegram when a new ad is posted that matches your search criteria.
+Telegram sniper for new car listings on **2dehands.be** and **AutoScout24** (Belgium, private
+sellers). Every new listing that matches a search is posted to a Telegram chat with a price
+comparison against **otomoto.pl** (Poland).
 
-## Prerequisites
+## How it works
 
-Before you begin, ensure you have met the following requirements:
+```
+ watcher (one per search)          SQLite (data/price_bot.sqlite3)          sender (one per chat)
+ ────────────────────────          ───────────────────────────────          ─────────────────────
+ poll the newest listings      ──▶  seen: every listing ever returned   ──▶  enrich (otomoto, seller)
+ new id? match filters?            deliveries: outbox (pending/sent)        send to Telegram, retry
+                                                                            until Telegram confirms
+ audit (hourly): crawls the whole result list and checks that every matching listing was delivered
+```
 
-- You have installed Python 3.8 or higher
-- Installed Poetry (version >= 1.8.2)
+* **Nothing is lost.** A matching listing is written to the outbox in the same transaction that
+  marks it as seen. Telegram outages, 429 rate limits and crashes only delay a message: it stays
+  `pending` and is retried (also after a restart). Photos Telegram can't fetch fall back to a text
+  message, and HTML Telegram can't parse falls back to plain text.
+* **New = never seen before.** The bot keeps every listing id a search has returned. It doesn't
+  rely on "id greater than the last id", which dropped listings that appear out of order. The
+  first start records what is online as a baseline and sends nothing.
+* **No gaps.** Each poll reads until it reaches listings it already knows, so a slow poll or a
+  burst of listings can't skip anything. Listings don't always appear at the top: AutoScout24
+  sorts by creation date, so a listing that goes online after review (on a weekday morning about
+  40% of them) or whose price is lowered into the range shows up further down. On AutoScout24 the
+  bot records the whole list when it starts and reads the whole list again about once a minute
+  (4 requests); on 2dehands a background sweep cycles through the whole result list. After a
+  restart the bot catches up on what it missed, as long as the downtime was shorter than
+  `CATCHUP_WINDOW_MIN`.
+* **2dehands is several lists in one.** Sorted by date, its result list is really several
+  newest-first lists one after the other (one small at the top, the main one starting around
+  page 8 late in the day), and each gets new listings at its own start. The old bot only read the
+  top, so it missed most listings. The bot now finds where each list starts and reads there, about
+  one request per list per poll (see `price_bot/sources/twodehands.py`). Now and then 2dehands
+  answers with lists missing (the listings stop early, or "0 results") and a moment later
+  everything is back, so such an answer is asked again before the bot believes it.
+* **Rate limits.** 2dehands blocks an address (HTTP 403) above roughly 100 requests per 5
+  minutes. All requests to it go through one shared limiter (`RATE_LIMIT_2DEHANDS`); the audit
+  only uses spare capacity. If it blocks the bot anyway (e.g. because other traffic shares the
+  outgoing address), the bot opens a new connection, backs off and carries on where it stopped:
+  listings published during the block are sent when it ends.
+* **Self-check.** Every `AUDIT_INTERVAL_MIN` the bot crawls each search completely, independently
+  of the watcher, and reports to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 154/154 delivered`, or
+  lists every matching listing that didn't reach the chat. Listings that only the background sweep
+  found are counted as "found late".
 
-## Installation
+## Setup
 
-1. Clone the repository
-2. Install dependencies using Poetry:
+Requires Python 3.12+ and Poetry.
 
 ```shell
 poetry install
+cp .env.example .env   # then fill in the values
+poetry run python main.py
 ```
 
-3. Activate the virtual environment:
+### Environment variables
+
+| Variable | Default | |
+|---|---|---|
+| `BOT_TOKEN` | – | Telegram bot token (required unless `DRY_RUN=1`) |
+| `CHAT_ID4`, `CHAT_ID5` | – | chats used by the configs in `price_bot/config.py` |
+| `CONFIG_TO_USE` | `all` | `all`, one config name, or a comma-separated list |
+| `ADMIN_CHAT_ID` | – | where alerts and audit reports go (optional, recommended) |
+| `DATA_DIR` | `data` | where the SQLite database lives; **must be persistent** (Railway volume) |
+| `DRY_RUN` | `0` | `1` = log messages instead of sending them |
+| `POLL_INTERVAL_2DEHANDS` | `12` | seconds between polls |
+| `POLL_INTERVAL_AUTOSCOUT24` | `8` | seconds between polls |
+| `RATE_LIMIT_2DEHANDS` | `18` | max requests per minute to 2dehands (all pollers and the audit together) |
+| `AUDIT_INTERVAL_MIN` | `60` | self-check interval, `0` disables it |
+| `CATCHUP_WINDOW_MIN` | `180` | after longer downtime the bot re-baselines instead of sending a backlog |
+| `ENRICH_OTOMOTO` / `ENRICH_SELLER` | `1` | otomoto price comparison / 2dehands seller info |
+| `PLN_PER_EUR` | live NBP rate | fixed exchange rate override |
+| `LOG_LEVEL` | `INFO` | |
+
+## Deploying on Railway
+
+Run **one service** with `CONFIG_TO_USE=all`. The two 2dehands configs then share one poller, so
+there are half the requests and one database. Running one service per config (as before) still
+works.
+
+Attach a **volume** and set `DATA_DIR` to its mount path (e.g. `/data`). Without a volume the
+database is wiped on every deploy. The bot then re-baselines and doesn't flood the chat, but
+listings published while the deploy was running are skipped.
+
+## Searches
+
+Edit `price_bot/config.py`. Each `SearchConfig` has a `source` (`2dehands` or `autoscout24`),
+the site query, `Filters` (price, year, mileage, makes, automatic only, distance) and the env
+variable holding the chat id.
+
+## Checking that everything was delivered
+
+The bot checks itself every `AUDIT_INTERVAL_MIN` (default 60): it crawls each search completely,
+independently of how it found the listings, and compares every matching listing with what was
+delivered. The report goes to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 415/415 delivered`, or
+lists each listing that did not reach the chat (`never_seen`, `pending`, `failed`, `error`) with
+its link. A listing the bot has not seen yet is checked again 5 minutes later before it is
+reported, since the bot may still be finding it.
+
+In the morning, print the night's reports (no requests to the sites, so it is instant and safe
+next to the running bot):
 
 ```shell
-poetry shell
+poetry run python -m price_bot.audit --history 12    # uses the same .env / DATA_DIR as the bot
 ```
 
-4. Create a `.env` file in the root of the project and add the following variables:
+It lists every report of the last 12 hours, then the listings any of them reported as not
+delivered and which of those are still not delivered now (exit code 1 if any).
+
+To check again from scratch, run it without `--history`: it crawls the sites itself (on 2dehands
+"since yesterday", so the evening before is covered too; `--today-only` for a quicker run). It
+reads slowly (5 requests a minute) so that, next to the bot, 2dehands does not block the address.
+
+## Tests
 
 ```shell
-BOT_TOKEN=your_telegram_bot_token
-CHAT_ID1=your_telegram_chat_id
-CHAT_ID2=your_telegram_chat_id
-CHAT_ID3=your_telegram_chat_id
-CHAT_ID4=your_telegram_chat_id
-```
-
-## Usage
-
-1. Run the bot:
-
-```shell
-python main.py
-```
-
-## Adding new search criteria
-
-To add new search criteria upu need to modify the config.py file. If you want to add new chat_id, you need to add it to the .env file and add it to \_secrets.py file.
-
-## Config
-
-This configuration file defines the parameters for scraping car data. Each section in the configuration represents a different data source or scraping rule set.
-
-Template for configuration sections:
-
-```python
-template_config = {
-    "source": str,                              # Identifier for the data source (custom name).
-    "min_price": (type(None), int),             # Minimum price for filtering, can be None.
-    "max_price": (type(None), int),             # Maximum price for filtering, can be None.
-    "min_year": (type(None), int),              # Minimum year for filtering, can be None.
-    "max_year": (type(None), int),              # Maximum year for filtering, can be None.
-    "min_mileage": (type(None), int),           # Minimum mileage for filtering, can be None.
-    "max_mileage": (type(None), int),           # Maximum mileage for filtering, can be None.
-    "chat_id": str,                             # Chat ID for sending messages or alerts.
-    "not_allowed_models": (type(None), list),   # List of not allowed car models, can be None for no restriction.
-    "allowed_models": (type(None), list),       # List of allowed car models, can be None for no restriction.
-    "is_automatic": (type(None), bool),         # Filter for automatic transmission, can be None.
-    "url_numbers": int,                         # Number of URLs to process.
-    "function_for_message": callable,           # Function to create messages for bot.
-    "api_link": str,                            # Link to the API for data scraping.
-    "max_distance_nijmegen": (type(None), int), # Max distance from Nijmegen for filtering, can be None.
-    "max_distance_leuven": (type(None), int),   # Max distance from Leuven for filtering, can be None.
-    "query_params": dict,                       # Dictionary of query parameters for API requests.
-}
+poetry run pytest            # offline unit tests
+poetry run pytest -m live    # quick checks against the real sites/APIs
 ```

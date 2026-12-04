@@ -1,3 +1,7 @@
 [build]
 builder = "nixpacks"
-buildCommand = "poetry install"
+buildCommand = "poetry install --only main"
+
+[deploy]
+# The bot handles errors itself; this only matters if the process dies (e.g. out of memory).
+restartPolicyType = "ALWAYS"

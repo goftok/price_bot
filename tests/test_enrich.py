@@ -1,0 +1,146 @@
+import json
+
+import pytest
+
+from tests.conftest import FakeHttp, FakeResponse, make_listing
+from price_bot.enrich import Enricher
+from price_bot.enrich import otomoto as oto
+from price_bot.enrich.seller import parse_seller
+
+TAXONOMY = {
+    "audi": {
+        "a3-sportback": "A3 Sportback",
+        "a4-allroad": "A4 Allroad",
+        "a4-avant": "A4 Avant",
+        "a4-limousine": "A4 Limousine",
+        "q5": "Q5",
+    },
+    "bmw": {"seria-3": "Seria 3", "x5": "X5", "seria-1": "Seria 1"},
+    "mercedes-benz": {"klasa-b": "Klasa B", "cla": "CLA", "glc": "GLC"},
+    "volkswagen": {"golf": "Golf", "golf-plus": "Golf Plus", "polo": "Polo"},
+    "citroen": {"c3": "C3", "c3-aircross": "C3 Aircross"},
+    "ford": {"fiesta": "Fiesta", "c-max": "C-MAX"},
+}
+
+
+@pytest.mark.parametrize(
+    "make,model,group,expected",
+    [
+        ("audi", "A4", None, ["a4-allroad", "a4-avant", "a4-limousine"]),  # otomoto splits by body style
+        ("bmw", "3 Reeks", None, ["seria-3"]),  # 2dehands
+        ("bmw", "320", "3 Series", ["seria-3"]),  # AutoScout24 model group
+        ("mercedes-benz", "B 180", "B-Class", ["klasa-b"]),
+        ("mercedes-benz", "A-Klasse", None, []),  # not in this small taxonomy
+        ("volkswagen", "Golf", None, ["golf"]),  # exact match wins over golf-plus
+        ("citroen", "C3 Aircross", "C3 Aircross", ["c3-aircross"]),
+        ("ford", "Fiësta", None, ["fiesta"]),
+        ("ford", "C-Max", None, ["c-max"]),
+        ("volkswagen", "Polo GTI", None, ["polo"]),  # trailing words dropped
+    ],
+)
+def test_model_resolution(make, model, group, expected):
+    client = oto.Otomoto(http=None)
+    client._taxonomy, client._taxonomy_at = TAXONOMY, 1e18
+    resolved = client.resolve(make_listing("x", make_slug=make, model=model, model_group=group))
+    assert (resolved[1] if resolved else []) == expected
+
+
+def test_unknown_make_is_not_looked_up():
+    client = oto.Otomoto(http=None)
+    client._taxonomy, client._taxonomy_at = TAXONOMY, 1e18
+    assert client.resolve(make_listing("x", make_slug="bestelwagens-en-lichte-vracht", model="Transit")) is None
+
+
+@pytest.mark.parametrize(
+    "fuel,expected",
+    [
+        ("Benzine", "petrol"),
+        ("Gasoline", "petrol"),
+        ("Diesel", "diesel"),
+        ("LPG", "petrol-lpg"),
+        ("Elektrisch", "electric"),
+        ("Electric", "electric"),
+        ("Hybride Elektrisch/Benzine", "hybrid"),
+        ("Electric/Gasoline", "hybrid"),
+        ("Plug-in hybride", "plugin-hybrid"),
+        ("CNG", "petrol-cng"),
+        ("Waterstof", None),
+        (None, None),
+    ],
+)
+def test_fuel_mapping(fuel, expected):
+    assert oto.otomoto_fuel(fuel) == expected
+
+
+def test_parse_taxonomy():
+    html = (
+        '{"__typename":"OpenForInputFilterState","filterId":"filter_enum_model","conditions":[{"__typename":'
+        '"AdvertSearchFilterStateCondition","filterId":"filter_enum_make","value":"audi","type":"IS"}],"values":'
+        '[{"id":"a4-avant","name":"A4 Avant"},{"id":"q5","name":"Q5"}]},'
+        '{"__typename":"OpenForInputFilterState","filterId":"filter_enum_model","conditions":[{"__typename":'
+        '"AdvertSearchFilterStateCondition","filterId":"filter_enum_make","value":"bmw","type":"IS"}],"values":'
+        '[{"id":"x5","name":"X5"}]}'
+    ).replace('"', '\\"')
+    assert oto.parse_taxonomy(html) == {"audi": {"a4-avant": "A4 Avant", "q5": "Q5"}, "bmw": {"x5": "X5"}}
+
+
+@pytest.mark.parametrize(
+    "price,low,expected",
+    [(5000, 8000, "Super Low"), (5000, 5500, "Low"), (5000, 4000, "High"), (100, 5000, None), (5000, 0, None)],
+)
+def test_price_verdict(price, low, expected):
+    assert oto.price_verdict(price, oto.Estimate(None, low, low + 1000, 3)) == expected
+
+
+def test_estimate_end_to_end_with_fake_otomoto():
+    calls = []
+
+    def handler(url):
+        calls.append(url)
+        if "listingScreen" in url:
+            variables = json.loads(__import__("urllib.parse").parse.unquote(url.split("variables=")[1].split("&")[0]))
+            names = [f["name"] for f in variables["filters"]]
+            assert names.count("filter_enum_model") == 3
+            years = {f["name"]: f["value"] for f in variables["filters"] if "year" in f["name"]}
+            assert years == {"filter_float_year:from": "2025", "filter_float_year:to": "2027"}  # no 2025 cap
+            edges = [{"node": {"id": str(i)}} for i in range(8)]
+            return FakeResponse(
+                body={"data": {"advertSearch": {"totalCount": 8, "url": "https://oto/x", "edges": edges}}}
+            )
+        if "getPriceEvaluationData" in url:
+            return FakeResponse(body={"data": {"priceEvaluationSingle": {"lower": 44000, "higher": 52800}}})
+        raise AssertionError(url)
+
+    client = oto.Otomoto(FakeHttp(handler), pln_per_eur=4.4)
+    client._taxonomy, client._taxonomy_at = TAXONOMY, 1e18
+    listing = make_listing("x", make_slug="audi", model="A4", year=2026, mileage_km=20000, fuel="Diesel")
+    estimate = client.estimate(listing)
+    assert (estimate.low_eur, estimate.high_eur, estimate.samples, estimate.url) == (10000, 12000, 5, "https://oto/x")
+    n = len(calls)
+    assert client.estimate(listing) == estimate and len(calls) == n  # cached
+
+
+def test_estimate_errors_do_not_escape_enricher():
+    enricher = Enricher(otomoto=True, seller=False, budget_s=5)
+
+    def boom(_):
+        raise RuntimeError("otomoto changed")
+
+    enricher.otomoto.estimate = boom
+    assert enricher.enrich(make_listing("x")).otomoto is None
+    enricher.close()
+
+
+def test_parse_seller_json():
+    html = (
+        '...,"seller":{"id":28270684,"periodSinceRegistrationDate":"19 jaar","registrationDate":"2007",'
+        '"reviews":[{"numberOfReviews":2,"rating":5,"reviewSystem":"INTERNAL_REVIEWS"}],"name":"Levi"},...'
+    )
+    info = parse_seller(html)
+    assert (info.active_for, info.reviews, info.rating) == ("19 jaar", 2, 5)
+
+
+def test_parse_seller_fallback_and_missing():
+    info = parse_seller('<div class="x"><div>16 jaar actief op 2dehands</div></div>')
+    assert (info.active_for, info.reviews) == ("16 jaar", 0)
+    assert parse_seller("<html>nothing</html>") is None
