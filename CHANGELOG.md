@@ -63,8 +63,10 @@ Complete rewrite as the `price_bot` package.
   new, every following poll failed on it and nothing else was sent. Such text is now cleaned, and
   a listing that still can't be processed is skipped, reported to `ADMIN_CHAT_ID` and listed by
   the audit, instead of holding up the others.
-- 2dehands: an old promoted listing among the newest listings of a list (seen live) stopped the
-  bot from reading the listings above it; they were only found by the background sweep.
+- 2dehands: an old promoted listing among the newest listings of a list, or a listing already
+  seen elsewhere (promoted first, or online late) that joins a list at its top, stopped the bot
+  from reading the listings above it; they were only found minutes later by the background sweep
+  (both seen live).
 - 2dehands now and then (several times an hour in the busy morning) answers with lists missing:
   the listings stop early or are empty while the result count is as before, or it says "0
   results". The bot asks again, and if the answer persists the poll fails and the next one reads

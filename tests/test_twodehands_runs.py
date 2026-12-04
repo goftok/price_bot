@@ -44,6 +44,7 @@ class Site:
     def __init__(self, runs: list[tuple[list[int], list[int]]]):
         self.runs = runs  # [(promoted ids, organic ids newest first), ...]
         self.requests: list[tuple[int, int]] = []
+        self.promoted_at_publication: set[int] = set()
 
     def items(self) -> list[tuple[int, bool]]:
         out = []
@@ -232,6 +233,28 @@ def test_an_old_promoted_listing_among_the_newest_does_not_hide_the_listings_abo
     assert [h.position for h in state.heads][run] == site.position(300_011)  # the run's head is its newest listing
 
 
+@pytest.mark.parametrize("run", [0, 1])
+def test_a_known_listing_that_moves_into_the_run_does_not_stop_it(store, run):
+    """Seen live: a listing first seen while promoted (or out of order) later sits among the newest
+    of its run. It is known but not one of the run's anchors; the run's new listings come above it."""
+    site = make_site()
+    watcher, source = setup(store, site, promoted_every=1)
+    site.runs[run][0].insert(0, 300_000)  # promoted right away
+    watcher.poll_once(now=1010)
+    assert sent(store) == ["m300000"]
+    site.runs[run][0].remove(300_000)  # the promotion ends: now among the run's newest
+    site.publish(run, 300_000)
+    watcher.poll_once(now=1020)
+    for n in range(1, 9):
+        site.publish(run, 300_000 + n)
+        watcher.poll_once(now=1020 + n)
+    assert sorted(sent(store)) == [f"m{300_000 + n}" for n in range(1, 9)]
+    state = next(iter(source._states.values()))
+    assert [h.position for h in state.heads][run] == site.position(300_008)
+    rows = store.seen_rows("k")
+    assert not any(LATE_KEY in (rows[f"m{300_000 + n}"]["detail"] or "") for n in range(1, 9))
+
+
 def test_new_listing_with_paid_promotion_is_found_by_the_promoted_window(store):
     site = make_site()
     watcher, source = setup(store, site, promoted_every=2)
@@ -399,7 +422,8 @@ def test_listings_that_keep_stopping_early_fail_the_poll_but_keep_the_runs(store
 def simulate(store, seed: int, polls: int = 400):
     """Random traffic: new listings in every run (most in the big one), bursts, deleted listings,
     promoted blocks changing, now and then a new listing that is promoted right away or an old
-    promoted listing among the newest of a run, and answers that are missing listings."""
+    promoted listing among the newest of a run, a promotion ending (the listing joins its run), and
+    answers that are missing listings."""
     rng = random.Random(seed)
     promo_rng = random.Random(seed + 1_000)
     clock = 2_473_000_000
@@ -420,6 +444,7 @@ def simulate(store, seed: int, polls: int = 400):
             run = rng.choices([0, 1, 2], weights=[1, 8, 1])[0]
             if rng.random() < 0.03:
                 site.runs[run][0].insert(rng.randint(0, len(site.runs[run][0])), clock)  # promoted right away
+                site.promoted_at_publication.add(clock)
             else:
                 site.publish(run, clock)
             published.append(clock)
@@ -438,6 +463,14 @@ def simulate(store, seed: int, polls: int = 400):
         if promo_rng.random() < 0.02:  # an old promoted listing among the newest of a run
             run = promo_rng.choice([0, 1])
             site.runs[run][1].insert(promo_rng.randint(0, 3), Promo(clock - promo_rng.randint(50_000, 300_000)))
+        if promo_rng.random() < 0.05:  # a promotion bought at publication ends: the listing joins its run
+            run = promo_rng.choice([0, 1])
+            block, organic = site.runs[run]
+            recent = [n for n in block if n > clock - promo_rng.choice([1_000, 20_000])]
+            if recent:
+                n = promo_rng.choice(recent)
+                block.remove(n)
+                organic.insert(next((i for i, m in enumerate(organic) if m < n), len(organic)), n)
         if rng.random() < 0.05:
             blips.kind, blips.count = rng.choice(BLIPS), rng.choice([1, 1, 1, 2, 3, 4])
         site.requests.clear()
@@ -457,6 +490,6 @@ def test_simulated_day_every_listing_is_sent(store, seed):
     assert expected <= got
     rows = store.seen_rows("k")
     late = [i for i in expected if LATE_KEY in (rows[i]["detail"] or "")]
-    promoted_right_away = {f"m{n}" for promoted, _ in site.runs for n in promoted}
-    assert set(late) <= promoted_right_away  # only listings that never appeared in a run are found late
+    promoted_right_away = {f"m{n}" for n in site.promoted_at_publication}
+    assert set(late) <= promoted_right_away  # only listings that were not in a run when published are found late
     assert sum(requests) / len(requests) < 4  # one request per run, plus the sweep and the promoted blocks

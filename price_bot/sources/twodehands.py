@@ -536,7 +536,8 @@ class TwoDehands(Source):
         lower, shift = 0, 0
         kept: list[RunHead] = []
         for head in state.heads:
-            shift = self._follow(poll, state, head, lower, shift, deep=deep, read_promoted=read_promoted)
+            above = {listing_id for listing_id, _ in kept[-1].anchors} if kept else set()
+            shift = self._follow(poll, state, head, lower, shift, above, deep=deep, read_promoted=read_promoted)
             if state.rolled_over:
                 raise TrackingLost(f"'today' rolled over ({state.total} results left)")
             if kept and head.position <= kept[-1].position:
@@ -552,11 +553,13 @@ class TwoDehands(Source):
         head: RunHead,
         lower: int,
         shift: int,
+        above: set[str],
         *,
         deep: bool,
         read_promoted: bool,
     ) -> int:
-        """Find one run again and read its new listings. Returns how far it moved down."""
+        """Find one run again and read its new listings. Returns how far it moved down. ``above``:
+        the newest listings of the run above."""
         # 1. Find the run's newest listing from the last poll. It is where it was, moved down by
         #    the new listings above it (``shift``), give or take a few deleted listings.
         expected = max(lower, head.position + shift)
@@ -587,8 +590,9 @@ class TwoDehands(Source):
             found = self._find_anchor(poll, head, lower)
         anchor, anchor_before = found
 
-        # 2. Walk up from it: listings we did not know yet, in order, are the run's new listings.
-        anchor_ids = {listing_id for listing_id, _ in head.anchors}
+        # 2. Walk up from it to the newest listing of the run: up to the end of the run above (much
+        #    older listings, or the newest of the run above). Listings in between that we already
+        #    know (they went online late, or were promoted first) are part of the run too.
         top, below = anchor, poll.entries[anchor].sort_key or 0
         position = anchor - 1
         promoted_streak = False
@@ -615,10 +619,10 @@ class TwoDehands(Source):
             if item.sort_key < below - JUMP_IDS:
                 stop = f"older {item.id} at {position + 1}"
                 break  # much older: the end of the run above
-            if item.id not in anchor_ids and poll.is_known(item):
-                stop = f"known {item.id} at {position + 1}"
-                break  # the end of the run above
-            top, below = position + 1, item.sort_key
+            if item.id in above:
+                stop = f"run above {item.id} at {position + 1}"
+                break  # a short run above that is all newer than this one
+            top, below = position + 1, max(below, item.sort_key)
         head.last = f"{poll.entries[anchor].id}@{anchor} up to {top}, stopped: {stop}"
 
         # 3. The promoted block in front of the run (now and then: new listings that were
