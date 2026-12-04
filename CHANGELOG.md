@@ -40,7 +40,8 @@ Complete rewrite as the `price_bot` package.
   now finds where each list starts and follows it (about one request per list per poll), and a
   background sweep cycles through the whole list to find new lists and anything missed.
 - 2dehands: HTTP 403 "Request blocked" after a few minutes (CloudFront allows roughly 100
-  requests per 5 minutes per address). All requests now go through a shared rate limiter.
+  requests per 5 minutes per address). All requests now go through a shared rate limiter, and
+  after a block the bot starts over with a new session (cookies and connections).
 - 2dehands: the API returns at most 30 listings per page, but the bot asked for 100 and stopped
   after the first page (28 of those 30 are paid "DAGTOPPER" ads), so it only saw ~2 new listings
   per poll. The offsets 0/100/200 also skipped listings 30–99, 130–199, ...

@@ -33,7 +33,9 @@ comparison against **otomoto.pl** (Poland).
   one request per list per poll (see `price_bot/sources/twodehands.py`).
 * **Rate limits.** 2dehands blocks an address (HTTP 403) above roughly 100 requests per 5
   minutes. All requests to it go through one shared limiter (`RATE_LIMIT_2DEHANDS`); the audit
-  only uses spare capacity.
+  only uses spare capacity. If it blocks the bot anyway (e.g. because other traffic shares the
+  outgoing address), the bot opens a new connection, backs off and carries on where it stopped:
+  listings published during the block are sent when it ends.
 * **Self-check.** Every `AUDIT_INTERVAL_MIN` the bot crawls each search completely, independently
   of the watcher, and reports to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 154/154 delivered`, or
   lists every matching listing that didn't reach the chat. Listings that only the background sweep
