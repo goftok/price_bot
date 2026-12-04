@@ -4,6 +4,7 @@ import logging
 import signal
 import threading
 import time
+from dataclasses import replace
 from typing import Callable, Optional
 
 from price_bot import __version__
@@ -66,8 +67,12 @@ class Bot:
             # CloudFront blocks an address for minutes above ~100 requests / 5 min.
             set_host_limit(TWODEHANDS_HOST, settings.rate_limit_2dehands, burst=5)
 
-        pairs = build_subscriptions(settings)
+        pairs = self._check_chats(build_subscriptions(settings))
         self.subscriptions = {sub.name: sub for sub, _ in pairs}
+        for sub in self.subscriptions.values():
+            moved = self.store.retarget_pending(sub.name, sub.chat_id, time.time())
+            if moved:
+                log.warning("%s: %d pending message(s) moved to chat %s", sub.name, moved, sub.chat_id)
 
         # Configs that send the same query to the same site share one watcher.
         groups: dict[str, tuple[str, dict, list[Subscription]]] = {}
@@ -117,6 +122,34 @@ class Bot:
         self.alerter.notify(
             f"🤖 price bot {__version__} started{mode}\n" + "\n".join(f"• {w.name}" for w in self.watchers)
         )
+
+    def _check_chats(
+        self, pairs: list[tuple[Subscription, SearchConfig]]
+    ) -> list[tuple[Subscription, SearchConfig]]:
+        """Ask Telegram about every chat id before sending anything to it."""
+        problems: list[str] = []
+        resolved: dict[str, str] = {}
+
+        def check(label: str, chat_id: str) -> str:
+            if chat_id not in resolved:
+                working, problem = self.telegram.resolve_chat(chat_id)
+                resolved[chat_id] = working
+                if problem and working != chat_id:
+                    problems.append(f"{label}={chat_id}: {problem}; using {working}. Set {label}={working}.")
+                elif problem:
+                    problems.append(f"{label}={chat_id}: {problem}")
+            return resolved[chat_id]
+
+        if self.settings.admin_chat_id:
+            self.alerter.admin_chat_id = check("ADMIN_CHAT_ID", self.settings.admin_chat_id)
+        out = []
+        for sub, cfg in pairs:
+            out.append((replace(sub, chat_id=check(cfg.chat_id_env, sub.chat_id)), cfg))
+        for problem in problems:
+            log.error("Telegram chat: %s", problem)
+        if problems:
+            self.alerter.notify("⚠️ Telegram chats:\n" + "\n".join(problems))
+        return out
 
     def _spawn(self, name: str, target: Callable[[threading.Event], None]) -> None:
         thread = threading.Thread(target=target, args=(self.stop,), name=name, daemon=True)

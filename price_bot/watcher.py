@@ -183,6 +183,9 @@ class Watcher:
         for listing in fresh:
             if listing.id in scan.stale:
                 continue
+            if state.floor_id is not None and listing.sort_key is not None and listing.sort_key <= state.floor_id:
+                self.store.record_listing(self.key, listing, now, BELOW_FLOOR)  # online before the bot started
+                continue
             result.new += 1
             late = listing.id in scan.swept
             try:

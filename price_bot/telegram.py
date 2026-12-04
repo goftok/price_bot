@@ -119,6 +119,33 @@ class Telegram:
             raise BadRequest(description)
         raise PermanentError(f"{code}: {description}")
 
+    def resolve_chat(self, chat_id: str) -> tuple[str, Optional[str]]:
+        """The id under which this bot can reach a chat, and what is wrong with the given one (None:
+        nothing). Telegram Web shows group and channel ids without the "-100" that the Bot API needs
+        (``-1867633636`` is ``-1001867633636``), so that variant is tried too."""
+        if self.dry_run:
+            return chat_id, None
+        try:
+            self.call("getChat", {"chat_id": chat_id})
+            return chat_id, None
+        except (BadRequest, PermanentError) as exc:
+            error = str(exc)
+        except TelegramError:
+            return chat_id, None  # Telegram unreachable right now: can't tell
+        digits = chat_id.lstrip("-")
+        if digits.isdigit() and not chat_id.startswith("-100"):
+            candidate = f"-100{digits}"
+            try:
+                self.call("getChat", {"chat_id": candidate})
+                return candidate, f"Telegram knows this chat as {candidate}"
+            except TelegramError:
+                pass
+        return chat_id, (
+            f"Telegram says: {error}. Is the bot a member of the chat, and is the id right? (Groups and "
+            f"channels start with -100; send a message in the chat and look at "
+            f"https://api.telegram.org/bot<BOT_TOKEN>/getUpdates)"
+        )
+
     # --------------------------------------------------------------- high level
 
     def send_text(self, chat_id: str, text: str, html: bool = False) -> Optional[int]:
