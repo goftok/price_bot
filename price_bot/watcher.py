@@ -32,7 +32,7 @@ from price_bot.textutil import strip_surrogates
 
 log = logging.getLogger(__name__)
 
-MAX_ERROR_DELAY_S = 120
+MAX_ERROR_DELAY_S = 60  # a block often ends within a minute or two: look again soon (1 request)
 LATE_KEY = "_found_by"  # in a seen row's detail: how a late listing was found
 
 
