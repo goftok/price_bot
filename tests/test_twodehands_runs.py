@@ -261,6 +261,40 @@ def test_unexpected_error_leads_to_a_new_survey(store, monkeypatch):
     assert state.surveyed and sent(store) == ["m300100"]
 
 
+class Blips:
+    """The site, except that the next ``count`` answers are an empty list (seen once on the real site,
+    right before it blocked us)."""
+
+    def __init__(self, site: Site):
+        self.site, self.count = site, 0
+
+    def __call__(self, url: str) -> FakeResponse:
+        if self.count:
+            self.count -= 1
+            return FakeResponse(body={"listings": [], "totalResultCount": 0})
+        return self.site(url)
+
+
+@pytest.mark.parametrize("empty_answers", [1, 2, 3])
+def test_an_empty_answer_loses_nothing(store, empty_answers):
+    site = make_site()
+    blips = Blips(site)
+    watcher, source = setup(store, site)
+    source.http = FakeHttp(blips)
+    site.publish(0, 300_000)
+    site.publish(1, 300_001)
+    blips.count = empty_answers
+    for i in range(3):
+        watcher.poll_once(now=1010 + i)
+    site.publish(1, 300_002)
+    watcher.poll_once(now=1020)
+    assert sorted(sent(store)) == ["m300000", "m300001", "m300002"]
+    state = next(iter(source._states.values()))
+    assert [h.position for h in state.heads] == [5, 5 + 41 + 6]
+    rows = store.seen_rows("k")
+    assert not any(LATE_KEY in (rows[i]["detail"] or "") for i in ["m300000", "m300001", "m300002"])
+
+
 # ------------------------------------------------------------------ a simulated day
 
 

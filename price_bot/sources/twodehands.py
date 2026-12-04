@@ -407,7 +407,7 @@ class TwoDehands(Source):
         state.polls += 1
         poll = _Poll(query, known=known)
         try:
-            if not state.surveyed:
+            if not state.surveyed or not state.heads:  # no runs: the last survey saw an empty list
                 self._survey(poll, state)
             else:
                 try:
@@ -481,12 +481,14 @@ class TwoDehands(Source):
         attempts = 0
         while found is None:
             if attempts >= self.max_pages:
-                raise TrackingLost(f"could not find the run at position {head.position} again")
+                raise TrackingLost(
+                    f"could not find the run at position {head.position} again{self._read_so_far(poll, state)}"
+                )
             attempts += 1
             can_down = state.total is None or hi < state.total
             can_up = lo > lower
             if not (can_down or can_up):
-                raise TrackingLost(f"the run at position {head.position} is gone")
+                raise TrackingLost(f"the run at position {head.position} is gone{self._read_so_far(poll, state)}")
             # New listings at the bottom of what we read: a burst, keep reading down. Otherwise
             # alternate: listings deleted above the run move it up, new ones move it down.
             down = can_down and (not can_up or self._new_at_end(poll, lo, hi) or attempts % 2 == 0)
@@ -540,6 +542,12 @@ class TwoDehands(Source):
             end += 1
         head.anchors = _anchors(self._entries(poll, top, end), top) or head.anchors
         return anchor - anchor_before
+
+    @staticmethod
+    def _read_so_far(poll: _Poll, state: _State) -> str:
+        """For the log: what this poll saw, e.g. a short or empty page (to tell a real change
+        of the list from a bad answer)."""
+        return f" (read {len(poll.read)} positions, {len(poll.entries)} listings; the list has {state.total} results)"
 
     @staticmethod
     def _find_anchor(poll: _Poll, head: RunHead, lower: int) -> Optional[tuple[int, int]]:
