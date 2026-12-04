@@ -139,3 +139,9 @@ def test_audit_checks_again_before_reporting_a_listing_as_missed(store):
 
     (result,) = audit_search(store, search, audit_source, now=2000, recheck_s=300, wait=wait)
     assert result.ok and (result.expected, result.delivered, result.late) == (2, 2, 1)
+
+
+def test_the_whole_list_is_read_about_once_a_minute(store):
+    source = AutoScout24(FakeHttp(Site(10)))
+    watcher = Watcher("k", source, {}, [MID], store, interval_s=8)
+    assert watcher.deep_every * watcher.interval_s <= 70

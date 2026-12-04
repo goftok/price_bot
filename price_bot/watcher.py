@@ -69,7 +69,7 @@ class Watcher:
         subscriptions: list[Subscription],
         store: Store,
         interval_s: float = 8.0,
-        deep_every: int = 30,
+        deep_every: Optional[int] = None,
         catchup_window_s: float = 3 * 3600,
         alerter=None,
     ):
@@ -79,7 +79,7 @@ class Watcher:
         self.subscriptions = subscriptions
         self.store = store
         self.interval_s = interval_s
-        self.deep_every = max(1, deep_every)
+        self.deep_every = max(1, deep_every or source.deep_every)
         self.catchup_window_s = catchup_window_s
         self.alerter = alerter
         self.stats = WatcherStats()

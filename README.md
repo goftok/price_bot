@@ -24,11 +24,12 @@ comparison against **otomoto.pl** (Poland).
   first start records what is online as a baseline and sends nothing.
 * **No gaps.** Each poll reads until it reaches listings it already knows, so a slow poll or a
   burst of listings can't skip anything. Listings don't always appear at the top: AutoScout24
-  sorts by creation date, so a listing whose price is lowered into the range (or that goes online
-  late) shows up further down. On AutoScout24 the bot records the whole list when it starts and
-  reads the whole list again every ~30th poll (about every 4 minutes, 3 requests); on 2dehands a
-  background sweep cycles through the whole result list. After a restart the bot catches up on
-  what it missed, as long as the downtime was shorter than `CATCHUP_WINDOW_MIN`.
+  sorts by creation date, so a listing that goes online after review (on a weekday morning about
+  40% of them) or whose price is lowered into the range shows up further down. On AutoScout24 the
+  bot records the whole list when it starts and reads the whole list again about once a minute
+  (4 requests); on 2dehands a background sweep cycles through the whole result list. After a
+  restart the bot catches up on what it missed, as long as the downtime was shorter than
+  `CATCHUP_WINDOW_MIN`.
 * **2dehands is several lists in one.** Sorted by date, its result list is really several
   newest-first lists one after the other (one small at the top, the main one starting around
   page 8 late in the day), and each gets new listings at its own start. The old bot only read the

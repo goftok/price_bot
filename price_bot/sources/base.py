@@ -61,6 +61,7 @@ class Source(ABC):
     min_pages: int = 1
     max_pages: int = 10
     deep_pages: int = 3
+    deep_every: int = 30  # every n-th poll is deep
     baseline_pages: int = 3
     audit_pages: int = 16
     monotonic_ids: bool = False  # ids grow with publication time (enables the baseline floor)

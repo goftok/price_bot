@@ -8,10 +8,11 @@ to parsing ``__NEXT_DATA__`` from the HTML search page.
 Facts this adapter relies on (checked against the live API):
 
 * ``sort=age&desc=1`` → newest first; ids are UUIDs (no ordering, no timestamps). The order is by
-  creation date, so a listing can enter the result list further down: e.g. when its price is
-  lowered into the searched range (the price filter is server side), or when it goes online later
-  than it was created. The first start therefore records the whole list, and every deep poll
-  reads the whole list again (``size=100``, about 3 requests) to find such listings.
+  creation date, so a listing can enter the result list further down: when it goes online later
+  than it was created (listings are reviewed; on a weekday morning about 40% of the new listings
+  showed up further down, not on top), or when its price is lowered into the searched range (the
+  price filter is server side). The first start therefore records the whole list, and every deep
+  poll (about once a minute) reads the whole list again (``size=100``, about 4 requests).
 * ``pricefrom`` / ``priceto`` filter server side (inclusive) and ``size`` sets the page size
 * listing links only resolve on autoscout24.com (``.be`` answers 404 for ``/offers/...``)
 """
@@ -144,7 +145,8 @@ class AutoScout24(Source):
     page_size = PAGE_SIZE
     min_pages = 1
     max_pages = 10
-    audit_pages = 10  # of AUDIT_PAGE_SIZE: the whole list (~250 listings per price range and day)
+    audit_pages = 10  # of AUDIT_PAGE_SIZE: the whole list (~250-400 listings per price range and day)
+    deep_every = 8  # the whole list about once a minute
     monotonic_ids = False
 
     def __init__(self, http):
