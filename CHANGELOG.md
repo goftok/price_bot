@@ -29,6 +29,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.1.0] - 09-12.2026
+
+Faster: a new listing reaches the chat seconds after it is found, and the sites' request limits
+are used as far as they safely allow.
+
+### Changed
+- Messages go out the moment a listing is found; the Otomoto price comparison and the seller info
+  are looked up afterwards and added by editing the message (they delayed it by 2-14 s).
+- Polling as often as each site's request budget allows instead of fixed intervals. Measured:
+  2dehands blocks an address above ~140 requests in 5 minutes. Budgets: `RATE_LIMIT_2DEHANDS`
+  26/min, `RATE_LIMIT_AUTOSCOUT24` 24/min, 90% for polling, the rest for seller lookups and the
+  audit. `SPEED=50` halves all requests.
+- The two AutoScout24 configs share one query (EUR 0-30k): one request per poll instead of two;
+  the whole list (3 requests of 400) every 20 s. The merged search takes over what the old
+  searches saw: no new baseline, nothing skipped.
+- What a poll finds is queued before the slower reads (2dehands sweep, AutoScout24 full list);
+  2dehands runs are read in parallel; senders wake up as soon as a listing is queued.
+
+### Fixed
+- 2dehands: older listings that went online late (moderation) sitting among a run's newest
+  stopped the bot from reading the newer listings above them; the sweep found them minutes later
+  (seen on Railway: 8 listings 2-4 min late). The bot now walks up to the run's promoted block.
+- 2dehands: pages one or two listings short (2dehands counts listings it does not show, often on
+  the same spot all day) were asked again twice and failed the poll (43 times in 18 hours on
+  Railway). They are used as they are now, and the result count decides whether more pages exist.
+- HTTP 429 is no longer retried at once.
+
 ## [6.0.0] - 04-12.2026
 
 Complete rewrite as the `price_bot` package.
