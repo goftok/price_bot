@@ -5,7 +5,7 @@ import pytest
 from tests.conftest import ScriptedSource, make_listing
 from price_bot import config
 from price_bot.audit import audit_search, format_report, WatchedSearch
-from price_bot.models import Filters, Subscription, search_key
+from price_bot.models import Filters, Subscription
 from price_bot.sources import SOURCES
 from price_bot.store import ERROR
 from price_bot.watcher import Watcher
@@ -89,15 +89,6 @@ def test_config_select():
         config.select("")
 
 
-def test_both_2dehands_configs_share_one_watcher_and_autoscout_do_not():
-    keys = {}
-    for cfg in config.SEARCHES:
-        query = SOURCES[cfg.source].effective_query(cfg.query, cfg.filters)
-        keys.setdefault(search_key(cfg.source, query), []).append(cfg.name)
-    groups = sorted(sorted(v) for v in keys.values())
-    assert groups == [["cars_2dehands_4", "cars_2dehands_5"], ["cars_autoscout24_1"], ["cars_autoscout24_2"]]
-
-
 def test_settings_chat_ids(monkeypatch):
     from price_bot.settings import Settings
 
@@ -165,3 +156,15 @@ def test_an_audit_cut_short_by_a_stop_is_not_recorded(store):
     finally:
         del SOURCES["fake"]
     assert results[0].error and store.audits_since(0) == []
+
+
+def test_speed_scales_requests_down(monkeypatch):
+    from price_bot.settings import Settings
+
+    monkeypatch.setenv("DRY_RUN", "1")
+    fast = Settings.from_env()
+    monkeypatch.setenv("SPEED", "50")
+    half = Settings.from_env()
+    for site in ("2dehands", "autoscout24"):
+        assert half.rate_limit(site) == fast.rate_limit(site) / 2 > 0
+        assert half.poll_interval(site) == fast.poll_interval(site) * 2

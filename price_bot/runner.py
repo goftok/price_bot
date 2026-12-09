@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import signal
 import threading
@@ -13,7 +14,7 @@ from price_bot.config import select
 from price_bot.delivery import Alerter, ChatSender
 from price_bot.enrich import Enricher
 from price_bot.http import HttpClient, set_host_limit
-from price_bot.models import SearchConfig, Subscription, search_key
+from price_bot.models import Filters, SearchConfig, Subscription, search_key
 from price_bot.settings import Settings
 from price_bot.sources import SOURCES
 from price_bot.store import PENDING, SENT, Store
@@ -26,6 +27,8 @@ HEARTBEAT_S = 600
 PRUNE_S = 6 * 3600
 FIRST_AUDIT_DELAY_S = 20 * 60
 TWODEHANDS_HOST = "www.2dehands.be"
+SITE_HOSTS = {"2dehands": TWODEHANDS_HOST, "autoscout24": "www.autoscout24.com"}
+POLL_SHARE = 0.85  # of a site's request budget for polling; the rest: seller lookups, the audit
 
 
 def configure_logging(level: str) -> None:
@@ -63,9 +66,11 @@ class Bot:
         if settings.pln_per_eur and self.enricher.otomoto:
             self.enricher.otomoto._fixed_rate = settings.pln_per_eur
 
-        if settings.rate_limit_2dehands > 0:
-            # CloudFront blocks an address for minutes above ~100 requests / 5 min.
-            set_host_limit(TWODEHANDS_HOST, settings.rate_limit_2dehands, burst=5)
+        # Each site blocks an address above ~140 requests in 5 minutes: one limit per site for all
+        # requests together; the watchers poll as often as their share of it allows.
+        for source_name, host in SITE_HOSTS.items():
+            if settings.rate_limit(source_name) > 0:
+                set_host_limit(host, settings.rate_limit(source_name), burst=4)
 
         pairs = self._check_chats(build_subscriptions(settings))
         self.subscriptions = {sub.name: sub for sub, _ in pairs}
@@ -74,16 +79,30 @@ class Bot:
             if moved:
                 log.warning("%s: %d pending message(s) moved to chat %s", sub.name, moved, sub.chat_id)
 
-        # Configs that send the same query to the same site share one watcher.
-        groups: dict[str, tuple[str, dict, list[Subscription]]] = {}
+        # Configs with the same query on the same site share one watcher (one request for all of them).
+        # A server-side price filter then covers all their price ranges; each config filters its own.
+        groups: dict[tuple[str, str], tuple[str, dict, list[Subscription], list[Filters]]] = {}
         for sub, cfg in pairs:
-            query = SOURCES[cfg.source].effective_query(cfg.query, cfg.filters)
-            key = search_key(cfg.source, query)
-            groups.setdefault(key, (cfg.source, query, []))[2].append(sub)
+            group_key = (cfg.source, json.dumps(cfg.query, sort_keys=True))
+            group = groups.setdefault(group_key, (cfg.source, cfg.query, [], []))
+            group[2].append(sub)
+            group[3].append(cfg.filters)
 
         self.watchers: list[Watcher] = []
-        for key, (source_name, query, subs) in groups.items():
+        per_site = {name: sum(1 for g in groups.values() if g[0] == name) for name in SITE_HOSTS}
+        for source_name, base_query, subs, filters in groups.values():
+            query = SOURCES[source_name].effective_query(base_query, Filters.price_range(filters))
+            key = search_key(source_name, query)
             self.store.register_search(key, source_name, query, [{"name": s.name, "chat_id": s.chat_id} for s in subs])
+            names = {s.name for s in subs}
+            replaced = [
+                k
+                for k, src, _, old_subs in self.store.searches()
+                if src == source_name and k != key and names & {s.get("name") for s in old_subs}
+            ]
+            if replaced:
+                taken = self.store.take_over(key, replaced)
+                log.info("%s takes over from %s (%d listings already seen)", key, ", ".join(replaced), taken)
             source = SOURCES[source_name](HttpClient())
             self.watchers.append(
                 Watcher(
@@ -93,6 +112,7 @@ class Bot:
                     subs,
                     self.store,
                     interval_s=settings.poll_interval(source_name),
+                    requests_per_min=settings.rate_limit(source_name) * POLL_SHARE / per_site[source_name],
                     catchup_window_s=settings.catchup_window_min * 60,
                     alerter=self.alerter,
                 )

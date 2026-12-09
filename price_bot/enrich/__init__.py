@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 from price_bot.enrich.otomoto import Estimate, Otomoto
 from price_bot.enrich.seller import SellerInfo, SellerLookup
@@ -29,13 +29,24 @@ class Enricher:
     If a lookup is slow, the message goes out without it rather than late.
     """
 
-    def __init__(self, store=None, otomoto: bool = True, seller: bool = True, budget_s: float = 12.0):
+    def __init__(self, store=None, otomoto: bool = True, seller: bool = True, budget_s: float = 20.0):
         self.budget_s = budget_s
         self.otomoto = (
             Otomoto(HttpClient(timeout=(4, 8), retries=1, backoff=1, min_interval=0.15), store) if otomoto else None
         )
-        self.seller = SellerLookup(HttpClient(timeout=(4, 8), retries=1, backoff=1)) if seller else None
+        # Same site as the 2dehands polls: only uses spare capacity of its request budget.
+        seller_http = HttpClient(timeout=(4, 8), retries=1, backoff=1, background=True)
+        self.seller = SellerLookup(seller_http) if seller else None
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="enrich")
+        self._jobs = ThreadPoolExecutor(max_workers=4, thread_name_prefix="edit")
+
+    @property
+    def active(self) -> bool:
+        return bool(self.otomoto or self.seller)
+
+    def enrich_later(self, listing: Listing, then: Callable[[Enrichment], None]) -> None:
+        """Run the lookups in the background and pass the result on (the message is already out)."""
+        self._jobs.submit(self._safe, lambda: then(self.enrich(listing)))
 
     def warm_up(self) -> None:
         """Load reference data up front so the first listing is not slower."""
@@ -68,4 +79,5 @@ class Enricher:
             return None
 
     def close(self) -> None:
+        self._jobs.shutdown(wait=False, cancel_futures=True)
         self._pool.shutdown(wait=False, cancel_futures=True)

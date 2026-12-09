@@ -78,6 +78,11 @@ class Source(ABC):
         """Queries the audit crawls completely. ``wide``: cover a longer period if the site can."""
         return [dict(query)]
 
+    def collect_more(self, query: dict[str, Any], *, known: KnownIds) -> Optional[Scan]:
+        """Slower reads that are due after ``collect`` (whatever ``collect`` found is queued first).
+        Listings found only here are marked in ``swept`` (found late)."""
+        return None
+
     @abstractmethod
     def fetch_page(self, query: dict[str, Any], page: int, *, audit: bool = False) -> Page:
         """Fetch page ``page`` (0-based) of the search."""

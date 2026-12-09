@@ -44,6 +44,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import urlencode
@@ -306,6 +307,7 @@ class _State:
     sweep_context: Optional[list[int]] = None
     rolled_over: bool = False
     floor: Optional[int] = None  # newest id of the first survey: older listings were online before
+    last_poll: Optional["_Poll"] = None  # what this poll read, for the sweep that follows it
     trace: deque = field(default_factory=lambda: deque(maxlen=TRACE_POLLS))  # what the last polls did
 
 
@@ -330,6 +332,7 @@ class TwoDehands(Source):
         super().__init__(http)
         self.categories: dict[int, dict] = {}
         self._states: dict[str, _State] = {}
+        self._pool = ThreadPoolExecutor(max_workers=MAX_RUNS, thread_name_prefix="2dehands")
         self._totals: dict[str, int] = {}  # result count of the last answer, per query
         self._doubted: dict[str, int] = {}  # polls in a row that ended on an answer missing listings
         self._doubtful: set[str] = set()  # queries that got such an answer in the current poll
@@ -442,7 +445,9 @@ class TwoDehands(Source):
         )
 
     def _get(self, poll: _Poll, state: _State, offset: int, limit: int) -> Page:
-        page = self._fetch(poll.query, offset, limit)
+        return self._apply(poll, state, self._fetch(poll.query, offset, limit), offset, limit)
+
+    def _apply(self, poll: _Poll, state: _State, page: Page, offset: int, limit: int) -> Page:
         poll.reads.append((offset, limit, page.raw_count))
         poll.requests += 1
         poll.scan.pages += 1
@@ -499,16 +504,32 @@ class TwoDehands(Source):
                 except TrackingLost as exc:
                     log.warning("2dehands: %s; surveying the result list again", exc)
                     self._survey(poll, state)
-            if state.polls % self.sweep_every == 0:
-                self._sweep(poll, state)
         except Exception as exc:
             if not isinstance(exc, (FetchError, SourceError)):
                 state.surveyed = False  # whatever went wrong, start from a fresh survey next time
             self._record(poll, state, f"failed: {type(exc).__name__}")
             raise
         self._record(poll, state, f"{len(poll.scan.listings)} listings")
+        state.last_poll = poll
         if key not in self._doubtful:
             self._doubted.pop(key, None)  # a poll with only good answers
+        return poll.scan
+
+    def collect_more(self, query: dict[str, Any], *, known: KnownIds) -> Optional[Scan]:
+        """The background sweep (every ``sweep_every`` polls), after what the poll found is queued."""
+        state = self._state(query)
+        poll, state.last_poll = state.last_poll, None
+        if poll is None or not state.surveyed or state.polls % self.sweep_every:
+            return None
+        poll.scan, poll.known, reads = Scan(), known, len(poll.reads)
+        try:
+            self._sweep(poll, state)
+        except Exception as exc:
+            if not isinstance(exc, (FetchError, SourceError)):
+                state.surveyed = False
+            raise
+        if state.trace and len(poll.reads) > reads:
+            state.trace[-1] += " + sweep " + " ".join(f"{o}+{n}/{lim}" for o, lim, n in poll.reads[reads:])
         return poll.scan
 
     def _survey(self, poll: _Poll, state: _State) -> None:
@@ -536,6 +557,7 @@ class TwoDehands(Source):
 
     def _follow_heads(self, poll: _Poll, state: _State, *, deep: bool) -> None:
         read_promoted = state.polls % self.promoted_every == 0
+        self._prefetch(poll, state)
         lower, shift = 0, 0
         kept: list[RunHead] = []
         for head in state.heads:
@@ -548,6 +570,21 @@ class TwoDehands(Source):
             kept.append(head)
             lower = head.position + 1
         state.heads = kept
+
+    def _prefetch(self, poll: _Poll, state: _State) -> None:
+        """Read where every run's newest listing should be, all at once: one round trip, not one
+        per run. (Usually enough; if a run moved further, following it reads more.)"""
+        windows, lower = [], 0
+        for head in state.heads:
+            window = window_for(max(lower, head.position - HEAD_LEAD), WINDOW_NEED)  # the window _follow reads
+            if window not in windows:
+                windows.append(window)
+            lower = head.position + 1
+        if len(windows) < 2:
+            return
+        pages = list(self._pool.map(lambda w: self._fetch(poll.query, *w), windows))
+        for (offset, limit), page in zip(windows, pages):
+            self._apply(poll, state, page, offset, limit)
 
     def _follow(
         self,

@@ -32,6 +32,7 @@ from price_bot.textutil import strip_surrogates
 
 log = logging.getLogger(__name__)
 
+MIN_GAP_S = 0.3  # between the end of one poll and the start of the next
 MAX_ERROR_DELAY_S = 60  # a block often ends within a minute or two: look again soon (1 request)
 LATE_KEY = "_found_by"  # in a seen row's detail: how a late listing was found
 
@@ -72,6 +73,7 @@ class Watcher:
         deep_every: Optional[int] = None,
         catchup_window_s: float = 3 * 3600,
         alerter=None,
+        requests_per_min: Optional[float] = None,
     ):
         self.key = key
         self.source = source
@@ -81,6 +83,9 @@ class Watcher:
         self.interval_s = interval_s
         self.deep_every = max(1, deep_every or source.deep_every)
         self.catchup_window_s = catchup_window_s
+        self.requests_per_min = requests_per_min  # this watcher's share of the site's request budget
+        self._spent: list[int] = []  # requests of the last polls
+        self._clock: Optional[float] = None
         self.alerter = alerter
         self.stats = WatcherStats()
         self.name = f"{source.name}[{', '.join(s.name for s in subscriptions)}]"
@@ -88,20 +93,37 @@ class Watcher:
     # ---------------------------------------------------------------------- loop
 
     def run(self, stop: threading.Event) -> None:
-        log.info("watching %s every ~%.0fs (%s)", self.name, self.interval_s, self.key)
+        budget = f", {self.requests_per_min:.0f} requests/min" if self.requests_per_min else ""
+        log.info("watching %s (%s%s)", self.name, self.key, budget)
         while not stop.is_set():
             started = time.monotonic()
+            sent_before = self._requests_sent()
             try:
                 result = self.poll_once()
             except Exception as exc:  # keep polling whatever happens
                 self._on_error(exc)
                 # Back off quickly (rate limits count blocked requests too), but not for long.
-                delay = min(self.interval_s * (2 ** min(self.stats.consecutive_errors, 6)), MAX_ERROR_DELAY_S)
+                backoff = max(self.interval_s, 2.0) * 2 ** min(self.stats.consecutive_errors, 6)
+                delay = min(backoff, MAX_ERROR_DELAY_S)
             else:
                 self._on_success(result)
-                delay = self.interval_s
-            delay = delay * random.uniform(0.85, 1.15) - (time.monotonic() - started)
-            stop.wait(max(1.0, delay))
+                sent_after = self._requests_sent()
+                spent = sent_after - sent_before if sent_before is not None and sent_after is not None else result.pages
+                delay = self.next_delay(spent)
+            delay = delay * random.uniform(0.95, 1.05) - (time.monotonic() - started)
+            stop.wait(max(MIN_GAP_S, delay))
+
+    def next_delay(self, spent: int) -> float:
+        """Time from the start of one poll to the next: as often as the request budget allows (averaged
+        over the last polls, so an occasional bigger poll does not stall the next one)."""
+        self._spent = (self._spent + [spent])[-20:]
+        if not self.requests_per_min:
+            return self.interval_s
+        return max(self.interval_s, sum(self._spent) / len(self._spent) * 60 / self.requests_per_min)
+
+    def _requests_sent(self) -> Optional[int]:
+        count = getattr(getattr(self.source, "http", None), "requests", None)
+        return count if isinstance(count, int) else None
 
     def _on_success(self, result: PollResult) -> None:
         if self.stats.consecutive_errors:
@@ -150,6 +172,7 @@ class Watcher:
     # ---------------------------------------------------------------------- poll
 
     def poll_once(self, now: Optional[float] = None) -> PollResult:
+        self._clock = None if now is None else now  # tests pass a fixed time; live: when it happens
         now = time.time() if now is None else now
         state = self.store.get_search(self.key)
         if state is None:
@@ -161,7 +184,20 @@ class Watcher:
         deep = self.stats.polls % self.deep_every == 0
         scan = self.source.collect(self.query, deep=deep, known=self._known)
         result = PollResult(pages=scan.pages, listings=len(scan.listings))
+        self._handle(scan, now, state, result)
+        # Slower reads (the background sweep, the whole list) come after: what the quick read found
+        # is on its way to the chat first.
+        more = self.source.collect_more(self.query, known=self._known)
+        if more is not None:
+            result.pages += more.pages
+            result.listings += len(more.listings)
+            self._handle(more, now, state, result)
+        self.store.touch_ok(self.key, now)
+        return result
 
+    def _handle(self, scan, now: float, state, result: PollResult) -> None:
+        """Record what a read found and queue the new listings that match."""
+        now = time.time() if self._clock is None else self._clock  # when found, not when the poll began
         known = self._known(item.id for item in scan.listings)
         fresh = [item for item in scan.listings if item.id not in known]
         # Process oldest first so the chat shows them in publication order.
@@ -202,8 +238,6 @@ class Watcher:
                     listing.id,
                     listing.title,
                 )
-        self.store.touch_ok(self.key, now)
-        return result
 
     def _known(self, ids) -> set[str]:
         return self.store.seen_ids(self.key, ids)

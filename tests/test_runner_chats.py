@@ -58,3 +58,32 @@ def test_an_unknown_chat_is_reported_and_kept(tmp_path, monkeypatch, caplog):
     bot = Bot(cfg)
     assert bot.subscriptions["cars_2dehands_4"].chat_id == "-42"
     assert "CHAT_ID4=-42: Telegram says: Bad Request: chat not found" in caplog.text
+
+
+def test_configs_on_the_same_site_and_query_share_one_watcher(tmp_path, monkeypatch):
+    cfg, _ = settings(tmp_path, monkeypatch, CHAT_ID4="-1001867633636", CHAT_ID5="-1002574788425")
+    bot = Bot(cfg)
+    groups = sorted(sorted(s.name for s in w.subscriptions) for w in bot.watchers)
+    assert groups == [["cars_2dehands_4", "cars_2dehands_5"], ["cars_autoscout24_1", "cars_autoscout24_2"]]
+    autoscout = next(w for w in bot.watchers if w.source.name == "autoscout24")
+    assert autoscout.query.get("priceto") == "30000" and "pricefrom" not in autoscout.query
+
+
+def test_a_merged_search_takes_over_what_the_old_searches_saw(tmp_path, monkeypatch):
+    from price_bot.audit import watched_searches
+
+    store = Store(tmp_path / "price_bot.sqlite3")
+    old = [("autoscout24:old1", "cars_autoscout24_1", "a"), ("autoscout24:old2", "cars_autoscout24_2", "b")]
+    for key, name, listing in old:
+        store.register_search(key, "autoscout24", {}, [{"name": name}])
+        store.record_baseline(key, [make_listing(listing)], 1000, None)
+        store.touch_ok(key, 5000)
+    store.close()
+    cfg, _ = settings(tmp_path, monkeypatch, CHAT_ID4="-1001867633636", CHAT_ID5="-1002574788425")
+    bot = Bot(cfg)
+    autoscout = next(w for w in bot.watchers if w.source.name == "autoscout24")
+    state = bot.store.get_search(autoscout.key)
+    assert state.baselined_at == 1000 and state.last_ok_at == 5000  # catches up instead of a new baseline
+    assert bot.store.seen_ids(autoscout.key, ["a", "b", "c"]) == {"a", "b"}
+    watched = {s.key for s in watched_searches(bot.store, bot.subscriptions)}
+    assert "autoscout24:old1" not in watched and autoscout.key in watched

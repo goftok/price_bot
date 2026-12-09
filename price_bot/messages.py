@@ -71,11 +71,12 @@ def build_message(
         lines.append((f"🐎 {listing.power}", False))
 
     seller = enrichment.seller
-    if listing.source == "2dehands" and (seller or listing.seller_name):
-        active = seller.active_for if seller and seller.active_for else "N/A"
-        reviews = seller.reviews if seller else 0
-        rating = f" ★{seller.rating:g}" if seller and seller.rating is not None and reviews else ""
-        lines.append((f"📞 {active}, {reviews} reviews{rating}. {listing.seller_name or ''}".rstrip(), False))
+    if listing.source == "2dehands" and seller:
+        active = seller.active_for or "N/A"
+        rating = f" ★{seller.rating:g}" if seller.rating is not None and seller.reviews else ""
+        lines.append((f"📞 {active}, {seller.reviews} reviews{rating}. {listing.seller_name or ''}".rstrip(), False))
+    elif listing.source == "2dehands" and listing.seller_name:
+        lines.append((f"📞 {listing.seller_name}", False))  # the profile lookup comes later
 
     place = ", ".join(p for p in [" ".join(p for p in [listing.zip, listing.city] if p), listing.country] if p)
     if place:

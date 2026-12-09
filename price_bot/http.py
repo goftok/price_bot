@@ -22,7 +22,8 @@ DEFAULT_HEADERS = {
     # No "br": requests can only decode brotli when an extra package is installed.
     "Accept-Encoding": "gzip, deflate",
 }
-RETRY_STATUSES = {429, 500, 502, 503, 504}
+# Not 429: "too many requests" is not retried at once; the caller backs off.
+RETRY_STATUSES = {500, 502, 503, 504}
 BACKGROUND_RESERVE = 2  # tokens a background client leaves for the watchers
 
 
@@ -104,6 +105,7 @@ class HttpClient:
         self.reserve = BACKGROUND_RESERVE if background else 0
         self._last_request = 0.0
         self._lock = threading.Lock()
+        self.requests = 0  # sent so far (retries included)
 
     def _pace(self) -> None:
         if self.min_interval <= 0:
@@ -128,6 +130,7 @@ class HttpClient:
             self._pace()
             if limiter is not None:
                 limiter.acquire(self.reserve)
+            self.requests += 1
             try:
                 response = self.session.request(method, url, **kwargs)
             except requests.RequestException as exc:

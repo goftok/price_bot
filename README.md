@@ -9,12 +9,17 @@ comparison against **otomoto.pl** (Poland).
 ```
  watcher (one per search)          SQLite (data/price_bot.sqlite3)          sender (one per chat)
  ────────────────────────          ───────────────────────────────          ─────────────────────
- poll the newest listings      ──▶  seen: every listing ever returned   ──▶  enrich (otomoto, seller)
- new id? match filters?            deliveries: outbox (pending/sent)        send to Telegram, retry
-                                                                            until Telegram confirms
+ poll the newest listings      ──▶  seen: every listing ever returned   ──▶  send to Telegram at once,
+ new id? match filters?            deliveries: outbox (pending/sent)        retry until it confirms;
+                                                                            then add otomoto + seller
+                                                                            info by editing the message
  audit (hourly): crawls the whole result list and checks that every matching listing was delivered
 ```
 
+* **Fast.** Each site's request budget is used for polling as often as it allows (2dehands about
+  every 6–7 s, AutoScout24 about every 5 s, the whole AutoScout24 list every 20 s). A new listing
+  is sent the moment it is found; the Otomoto price comparison and the seller info are looked up
+  afterwards and added to the message by editing it.
 * **Nothing is lost.** A matching listing is written to the outbox in the same transaction that
   marks it as seen. Telegram outages, 429 rate limits and crashes only delay a message: it stays
   `pending` and is retried (also after a restart). Photos Telegram can't fetch fall back to a text
@@ -26,8 +31,8 @@ comparison against **otomoto.pl** (Poland).
   burst of listings can't skip anything. Listings don't always appear at the top: AutoScout24
   sorts by creation date, so a listing that goes online after review (on a weekday morning about
   40% of them) or whose price is lowered into the range shows up further down. On AutoScout24 the
-  bot records the whole list when it starts and reads the whole list again about once a minute
-  (4 requests); on 2dehands a background sweep cycles through the whole result list. After a
+  bot records the whole list when it starts and reads the whole list again every 20 s (3 requests
+  of 400); on 2dehands a background sweep cycles through the whole result list. After a
   restart the bot catches up on what it missed, as long as the downtime was shorter than
   `CATCHUP_WINDOW_MIN`.
 * **2dehands is several lists in one.** Sorted by date, its result list is really several
@@ -37,11 +42,13 @@ comparison against **otomoto.pl** (Poland).
   one request per list per poll (see `price_bot/sources/twodehands.py`). Now and then 2dehands
   answers with lists missing (the listings stop early, or "0 results") and a moment later
   everything is back, so such an answer is asked again before the bot believes it.
-* **Rate limits.** 2dehands blocks an address (HTTP 403) above roughly 100 requests per 5
-  minutes. All requests to it go through one shared limiter (`RATE_LIMIT_2DEHANDS`); the audit
-  only uses spare capacity. If it blocks the bot anyway (e.g. because other traffic shares the
-  outgoing address), the bot opens a new connection, backs off and carries on where it stopped:
-  listings published during the block are sent when it ends.
+* **Rate limits.** 2dehands (HTTP 403) and AutoScout24 (HTTP 429) block an address above roughly
+  140 requests in 5 minutes. All requests to a site go through one limiter (`RATE_LIMIT_2DEHANDS`,
+  `RATE_LIMIT_AUTOSCOUT24`, 24 a minute by default); 85% of it is for polling, the rest for the
+  seller lookups and the audit. `SPEED=50` halves all requests. If a site blocks the bot anyway
+  (e.g. because other traffic shares the outgoing address), the bot backs off, tries again at
+  least once a minute and carries on where it stopped: listings published during the block are
+  sent when it ends.
 * **Self-check.** Every `AUDIT_INTERVAL_MIN` the bot crawls each search completely, independently
   of the watcher, and reports to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 154/154 delivered`, or
   lists every matching listing that didn't reach the chat. Listings that only the background sweep
@@ -67,9 +74,11 @@ poetry run python main.py
 | `ADMIN_CHAT_ID` | – | where alerts and audit reports go (optional, recommended) |
 | `DATA_DIR` | `data` | where the SQLite database lives; **must be persistent** (Railway volume) |
 | `DRY_RUN` | `0` | `1` = log messages instead of sending them |
-| `POLL_INTERVAL_2DEHANDS` | `12` | seconds between polls |
-| `POLL_INTERVAL_AUTOSCOUT24` | `8` | seconds between polls |
-| `RATE_LIMIT_2DEHANDS` | `18` | max requests per minute to 2dehands (all pollers and the audit together) |
+| `SPEED` | `100` | percent of the fastest polling; `50` = half the requests |
+| `RATE_LIMIT_2DEHANDS` | `24` | requests per minute to 2dehands, everything together (polls use 85%) |
+| `RATE_LIMIT_AUTOSCOUT24` | `24` | the same for AutoScout24 |
+| `POLL_INTERVAL_2DEHANDS` | `1` | shortest time between polls in seconds (the budget usually decides) |
+| `POLL_INTERVAL_AUTOSCOUT24` | `1` | the same for AutoScout24 |
 | `AUDIT_INTERVAL_MIN` | `60` | self-check interval, `0` disables it |
 | `CATCHUP_WINDOW_MIN` | `180` | after longer downtime the bot re-baselines instead of sending a backlog |
 | `ENRICH_OTOMOTO` / `ENRICH_SELLER` | `1` | otomoto price comparison / 2dehands seller info |

@@ -188,6 +188,44 @@ class Telegram:
                     log.info("photo for %s rejected (%s); sending as text", chat_id, exc)
         return self._send("sendMessage", chat_id, message, markup, photo=False)
 
+    def edit_listing(self, chat_id: str, message_id: int, message: OutgoingMessage) -> None:
+        """Replace a sent listing's text and buttons (e.g. once the price comparison is known). It
+        was sent as a photo with a caption, or as text if Telegram refused the photo."""
+        if self.dry_run:
+            buttons = [b[0] for b in message.buttons]
+            log.info("[dry-run] edit %s in %s (buttons=%s):\n%s", message_id, chat_id, buttons, message.plain)
+            return
+        markup = {"inline_keyboard": [[{"text": text, "url": url} for text, url in message.buttons]]}
+
+        def payload(caption: bool, text: str, html: bool) -> dict[str, Any]:
+            p: dict[str, Any] = {"chat_id": chat_id, "message_id": message_id, "reply_markup": markup}
+            p["caption" if caption else "text"] = text
+            if not caption:
+                p["link_preview_options"] = {"is_disabled": True}
+            if html:
+                p["parse_mode"] = "HTML"
+            return p
+
+        methods = [("editMessageCaption", True), ("editMessageText", False)]
+        if not message.photo_url:
+            methods.reverse()
+        for method, caption in methods:
+            try:
+                try:
+                    self.call(method, payload(caption, message.html, html=True))
+                except BadRequest as exc:
+                    if not exc.is_parse_error:
+                        raise
+                    self.call(method, payload(caption, message.plain, html=False))
+                return
+            except BadRequest as exc:
+                text = str(exc).lower()
+                if "not modified" in text:
+                    return
+                if "no caption" in text or "no text" in text:
+                    continue  # sent the other way (a refused photo goes out as text)
+                raise
+
     def _send(self, method: str, chat_id: str, message: OutgoingMessage, markup, photo: bool) -> Optional[int]:
         def payload(text: str, html: bool) -> dict[str, Any]:
             p: dict[str, Any] = {"chat_id": chat_id}
