@@ -324,8 +324,10 @@ class TwoDehands(Source):
     baseline_pages = SURVEY_PAGES
     audit_pages = 120  # the whole "since yesterday" list fits
     monotonic_ids = True
-    sweep_every = 4  # polls between two sweep pages
-    promoted_every = 10  # polls between two reads of the promoted blocks in front of each run
+    # Polls come every ~6-7 s, so these stay as frequent in time as they were at 12 s.
+    sweep_every = 5  # polls between two sweep pages
+    promoted_every = 15  # polls between two reads of the promoted blocks in front of each run
+    deep_every = 60  # polls between two reads past each run's newest known listings
     recheck_pause = 1.0  # seconds before asking again after an answer that is missing listings
 
     def __init__(self, http):

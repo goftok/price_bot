@@ -28,7 +28,7 @@ PRUNE_S = 6 * 3600
 FIRST_AUDIT_DELAY_S = 20 * 60
 TWODEHANDS_HOST = "www.2dehands.be"
 SITE_HOSTS = {"2dehands": TWODEHANDS_HOST, "autoscout24": "www.autoscout24.com"}
-POLL_SHARE = 0.85  # of a site's request budget for polling; the rest: seller lookups, the audit
+POLL_SHARE = 0.9  # of a site's request budget for polling; the rest: seller lookups, the audit
 
 
 def configure_logging(level: str) -> None:

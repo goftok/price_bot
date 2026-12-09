@@ -60,8 +60,9 @@ class Settings:
             log_level=(_env("LOG_LEVEL", "INFO") or "INFO").upper(),
             poll_interval_2dehands=_float("POLL_INTERVAL_2DEHANDS", 1.0),
             poll_interval_autoscout24=_float("POLL_INTERVAL_AUTOSCOUT24", 1.0),
-            # Both sites block an address above ~140 requests in 5 minutes (measured December 2026).
-            rate_limit_2dehands=_float("RATE_LIMIT_2DEHANDS", 24.0),
+            # 2dehands blocks an address above ~140 requests in 5 minutes; AutoScout24 after ~145 at 1/s,
+            # then more strictly for a while (23/min ran 13 hours without a 429). Measured December 2026.
+            rate_limit_2dehands=_float("RATE_LIMIT_2DEHANDS", 26.0),
             rate_limit_autoscout24=_float("RATE_LIMIT_AUTOSCOUT24", 24.0),
             speed=min(100.0, max(1.0, _float("SPEED", 100.0))),
             enrich_otomoto=_bool("ENRICH_OTOMOTO", True),
