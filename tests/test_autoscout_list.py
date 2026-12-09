@@ -153,3 +153,12 @@ def test_audit_checks_again_before_reporting_a_listing_as_missed(store):
 
 def test_the_whole_list_is_read_often(store):
     assert AutoScout24.full_read_every_s <= 30
+
+
+def test_dozens_of_listings_that_went_online_during_a_downtime_are_sent(store):
+    site = Site(400)
+    watcher, alerts = setup(store, site)
+    for n in range(30):  # approved while the bot was down: spread over the list
+        site.ids.insert(10 + n * 12, f"approved-{n}")
+    poll(watcher, full=True, now=1010)
+    assert sorted(sent(store)) == sorted(f"approved-{n}" for n in range(30)) and alerts.messages == []

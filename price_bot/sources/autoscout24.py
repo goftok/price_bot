@@ -41,8 +41,9 @@ SEARCH_PAGE_URL = BASE_URL + "/lst"
 DATA_URL = BASE_URL + "/_next/data/{build_id}/lst.json"
 PAGE_SIZE = 20
 AUDIT_PAGE_SIZE = 400  # page size when reading the whole list (baseline, full reads, audit)
-# More listings than this showing up at once further down the list means the site changed
-# something (a filter ignored, another order), not that they were all just published.
+# More listings than this (and over 10% of the list) showing up at once further down the list means
+# the site changed something (a filter ignored, another order), not that they were all just
+# published. After hours of downtime a few dozen can be real (listings approved meanwhile).
 FLOOD = 20
 
 _BUILD_ID_PATTERNS = [
@@ -234,7 +235,7 @@ class AutoScout24(Source):
         ids = [item.id for item in scan.listings]
         new = set(ids) - known(ids)
         scan.swept.update(new)
-        if len(new) > FLOOD:
+        if len(new) > max(FLOOD, len(ids) // 10):
             log.warning(
                 "autoscout24: %d unknown listings further down the list at once; recording them without sending",
                 len(new),
