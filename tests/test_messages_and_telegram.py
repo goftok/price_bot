@@ -197,3 +197,22 @@ def test_resolve_chat_explains_an_unknown_chat():
 def test_resolve_chat_does_not_judge_when_telegram_is_down():
     tg = client([(502, {"ok": False, "error_code": 502, "description": "Bad Gateway"})])
     assert tg.resolve_chat("-1867633636") == ("-1867633636", None)
+
+
+def test_edit_listing_edits_the_caption_of_a_photo():
+    tg = client([OK])
+    tg.edit_listing("1", 7, MSG)
+    method, payload = tg.session.calls[0]
+    assert method == "editMessageCaption" and payload["message_id"] == 7 and payload["caption"] == "<b>t</b>"
+    assert payload["reply_markup"]["inline_keyboard"][0][0]["text"] == "2dehands"
+
+
+def test_edit_listing_falls_back_to_text_when_the_photo_was_refused():
+    tg = client([err(400, "Bad Request: there is no caption in the message to edit"), OK])
+    tg.edit_listing("1", 7, MSG)
+    assert [c[0] for c in tg.session.calls] == ["editMessageCaption", "editMessageText"]
+
+
+def test_edit_listing_ignores_not_modified():
+    tg = client([err(400, "Bad Request: message is not modified")])
+    tg.edit_listing("1", 7, MSG)

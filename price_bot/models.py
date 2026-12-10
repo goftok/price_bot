@@ -79,6 +79,16 @@ class Filters:
     excluded_makes: Optional[tuple[str, ...]] = None
     automatic_only: bool = False
     max_distance_km: Optional[float] = None
+
+    @staticmethod
+    def price_range(filters: list["Filters"]) -> "Filters":
+        """The price range that covers all of them (for one server-side query shared by several)."""
+        lows = [f.min_price for f in filters]
+        highs = [f.max_price for f in filters]
+        return Filters(
+            min_price=None if not lows or None in lows else min(lows),  # type: ignore[type-var]
+            max_price=None if not highs or None in highs else max(highs),  # type: ignore[type-var]
+        )
     distance_origin: Optional[tuple[float, float]] = None
 
     def check(self, listing: Listing) -> Optional[str]:

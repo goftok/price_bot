@@ -34,6 +34,8 @@ class Settings:
     poll_interval_2dehands: float
     poll_interval_autoscout24: float
     rate_limit_2dehands: float
+    rate_limit_autoscout24: float
+    speed: float  # percent of the fastest polling (SPEED=50: half the requests)
     enrich_otomoto: bool
     enrich_seller: bool
     audit_interval_min: float
@@ -56,9 +58,13 @@ class Settings:
             data_dir=Path(_env("DATA_DIR", "data") or "data"),
             dry_run=_bool("DRY_RUN", False),
             log_level=(_env("LOG_LEVEL", "INFO") or "INFO").upper(),
-            poll_interval_2dehands=_float("POLL_INTERVAL_2DEHANDS", 12.0),
-            poll_interval_autoscout24=_float("POLL_INTERVAL_AUTOSCOUT24", 8.0),
-            rate_limit_2dehands=_float("RATE_LIMIT_2DEHANDS", 18.0),
+            poll_interval_2dehands=_float("POLL_INTERVAL_2DEHANDS", 1.0),
+            poll_interval_autoscout24=_float("POLL_INTERVAL_AUTOSCOUT24", 1.0),
+            # 2dehands blocks an address above ~140 requests in 5 minutes; AutoScout24 after ~145 at 1/s,
+            # then more strictly for a while (23/min ran 13 hours without a 429). Measured December 2026.
+            rate_limit_2dehands=_float("RATE_LIMIT_2DEHANDS", 26.0),
+            rate_limit_autoscout24=_float("RATE_LIMIT_AUTOSCOUT24", 24.0),
+            speed=min(100.0, max(1.0, _float("SPEED", 100.0))),
             enrich_otomoto=_bool("ENRICH_OTOMOTO", True),
             enrich_seller=_bool("ENRICH_SELLER", True),
             audit_interval_min=_float("AUDIT_INTERVAL_MIN", 60.0),
@@ -67,7 +73,14 @@ class Settings:
         )
 
     def poll_interval(self, source: str) -> float:
-        return {"2dehands": self.poll_interval_2dehands, "autoscout24": self.poll_interval_autoscout24}.get(source, 8.0)
+        """Shortest time between two polls (the request budget usually makes it longer)."""
+        base = {"2dehands": self.poll_interval_2dehands, "autoscout24": self.poll_interval_autoscout24}.get(source, 8.0)
+        return base * 100 / self.speed
+
+    def rate_limit(self, source: str) -> float:
+        """Requests per minute to the site, for everything together (polls, lookups, the audit)."""
+        base = {"2dehands": self.rate_limit_2dehands, "autoscout24": self.rate_limit_autoscout24}.get(source, 0.0)
+        return base * self.speed / 100
 
     def chat_id(self, env_name: str) -> str:
         value = _env(env_name)

@@ -223,3 +223,12 @@ def test_a_listing_that_cannot_be_stored_does_not_hold_up_the_others(store, monk
     assert row["outcome"] == ERROR and "cannot store this one" in row["detail"]
     assert len(alerts) == 1 and "cannot store this one" in alerts[0]
     assert result.new == 0
+
+
+def test_polls_as_often_as_the_request_budget_allows(store):
+    source = ScriptedSource([make_listing("m1", 1)])
+    watcher = make_watcher(store, source, interval_s=1.0, requests_per_min=20)
+    assert watcher.next_delay(2) == 6.0  # 2 requests of 20 a minute
+    assert watcher.next_delay(5) == 10.5  # averaged: (2 + 5) / 2 requests
+    assert make_watcher(store, source, interval_s=4.0).next_delay(9) == 4.0  # no budget: the interval
+    assert make_watcher(store, source, interval_s=4.0, requests_per_min=60).next_delay(1) == 4.0

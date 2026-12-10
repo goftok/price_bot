@@ -11,8 +11,10 @@ Facts this adapter relies on (checked against the live API):
   creation date, so a listing can enter the result list further down: when it goes online later
   than it was created (listings are reviewed; on a weekday morning about 40% of the new listings
   showed up further down, not on top), or when its price is lowered into the searched range (the
-  price filter is server side). The first start therefore records the whole list, and every deep
-  poll (about once a minute) reads the whole list again (``size=100``, about 4 requests).
+  price filter is server side). The first start therefore records the whole list, and the whole
+  list is read again every ``full_read_every_s`` (``size=400``: about 3 requests for ~1100 listings)
+* ``size`` goes up to at least 400; AutoScout24 answers 429 above roughly 140 requests in a few
+  minutes from one address (``RATE_LIMIT_AUTOSCOUT24``)
 * ``pricefrom`` / ``priceto`` filter server side (inclusive) and ``size`` sets the page size
 * listing links only resolve on autoscout24.com (``.be`` answers 404 for ``/offers/...``)
 """
@@ -23,6 +25,7 @@ import json
 import logging
 import re
 import threading
+import time
 from typing import Any, Optional
 from urllib.parse import urlencode
 
@@ -37,9 +40,10 @@ BASE_URL = "https://www.autoscout24.com"
 SEARCH_PAGE_URL = BASE_URL + "/lst"
 DATA_URL = BASE_URL + "/_next/data/{build_id}/lst.json"
 PAGE_SIZE = 20
-AUDIT_PAGE_SIZE = 100  # page size when reading the whole list (deep polls, baseline, audit)
-# More listings than this showing up at once further down the list means the site changed
-# something (a filter ignored, another order), not that they were all just published.
+AUDIT_PAGE_SIZE = 400  # page size when reading the whole list (baseline, full reads, audit)
+# More listings than this (and over 10% of the list) showing up at once further down the list means
+# the site changed something (a filter ignored, another order), not that they were all just
+# published. After hours of downtime a few dozen can be real (listings approved meanwhile).
 FLOOD = 20
 
 _BUILD_ID_PATTERNS = [
@@ -145,14 +149,15 @@ class AutoScout24(Source):
     page_size = PAGE_SIZE
     min_pages = 1
     max_pages = 10
-    audit_pages = 10  # of AUDIT_PAGE_SIZE: the whole list (~250-400 listings per price range and day)
-    deep_every = 8  # the whole list about once a minute
-    monotonic_ids = False
+    audit_pages = 10  # of AUDIT_PAGE_SIZE: the whole list (~1100 listings up to €30k a day)
+    full_read_every_s = 20.0  # the whole list, for listings that go online further down
 
     def __init__(self, http):
         super().__init__(http)
         self._build_id: Optional[str] = None
         self._lock = threading.Lock()
+        self._next_full_read = 0.0  # right away after a start: catches up on what went online meanwhile
+    monotonic_ids = False
 
     @classmethod
     def effective_query(cls, query: dict[str, Any], filters: Filters) -> dict[str, Any]:
@@ -191,6 +196,9 @@ class AutoScout24(Source):
             try:
                 data = self.http.get_json(DATA_URL.format(build_id=self.build_id()) + "?" + params)
             except FetchError as exc:
+                if exc.status == 429:
+                    self.http.reset_session()  # too many requests: back off (the watcher does), new connection
+                    raise
                 if exc.status != 404:
                     raise
                 # New AutoScout deploy: the old build id is gone.
@@ -200,6 +208,8 @@ class AutoScout24(Source):
                 raise SourceError("autoscout24: data endpoint returned no listings")
             return props
         except (FetchError, SourceError) as exc:
+            if isinstance(exc, FetchError) and exc.status in (403, 429):
+                raise  # rate limited: the HTML page would be one more request too many
             log.warning("autoscout24 data endpoint failed (%s); falling back to the HTML page", exc)
             props = extract_page_props(self.http.get(SEARCH_PAGE_URL + "?" + params).text)
             if not isinstance(props.get("listings"), list):
@@ -212,21 +222,25 @@ class AutoScout24(Source):
         return scan
 
     def collect(self, query: dict[str, Any], *, deep: bool, known: KnownIds) -> Scan:
-        """The newest pages until known listings; deep polls also read the whole list, for
-        listings that entered it further down."""
-        scan = super().collect(query, deep=False, known=known)
-        if deep:
-            top = {item.id for item in scan.listings}
-            self._read_all(query, scan)
-            further = [item.id for item in scan.listings if item.id not in top]
-            scan.swept.update(further)
-            new = set(further) - known(further)
-            if len(new) > FLOOD:
-                log.warning(
-                    "autoscout24: %d unknown listings further down the list at once; recording them without sending",
-                    len(new),
-                )
-                scan.stale.update(new)
+        """The newest pages until known listings."""
+        return super().collect(query, deep=False, known=known)
+
+    def collect_more(self, query: dict[str, Any], *, known: KnownIds) -> Optional[Scan]:
+        """The whole list, every ``full_read_every_s``: listings that went online further down."""
+        if time.monotonic() < self._next_full_read:
+            return None
+        self._next_full_read = time.monotonic() + self.full_read_every_s
+        scan = Scan()
+        self._read_all(query, scan)
+        ids = [item.id for item in scan.listings]
+        new = set(ids) - known(ids)
+        scan.swept.update(new)
+        if len(new) > max(FLOOD, len(ids) // 10):
+            log.warning(
+                "autoscout24: %d unknown listings further down the list at once; recording them without sending",
+                len(new),
+            )
+            scan.stale.update(new)
         return scan
 
     def _read_all(self, query: dict[str, Any], scan: Scan) -> None:

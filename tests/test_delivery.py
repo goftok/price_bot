@@ -1,5 +1,8 @@
 from tests.conftest import make_listing
 from price_bot.delivery import MAX_ATTEMPTS, Alerter, ChatSender
+from price_bot.enrich import Enrichment
+from price_bot.enrich.otomoto import Estimate
+from price_bot.enrich.seller import SellerInfo
 from price_bot.models import Filters, Subscription
 from price_bot.store import FAILED, MATCHED, PENDING, SENT
 from price_bot.telegram import BadRequest, ChatMigrated, RetryLater
@@ -20,6 +23,26 @@ class FakeTelegram:
 
     def send_text(self, chat_id, text, html=False):
         self.texts.append((chat_id, text))
+
+    def edit_listing(self, chat_id, message_id, message):
+        outcome = self.edit_outcomes.pop(0) if getattr(self, "edit_outcomes", None) else None
+        if isinstance(outcome, Exception):
+            raise outcome
+        self.edits = getattr(self, "edits", []) + [(chat_id, message_id, message)]
+
+
+class InstantEnricher:
+    """Runs the 'background' lookups right away."""
+
+    active = True
+
+    def __init__(self, enrichment):
+        self.enrichment = enrichment
+        self.calls = 0
+
+    def enrich_later(self, listing, then):
+        self.calls += 1
+        then(self.enrichment)
 
 
 def setup(store, outcomes):
@@ -74,3 +97,56 @@ def test_alerter_throttles():
     alerter.alert("y", "three")
     assert [t for _, t in telegram.texts] == ["one", "three"]
     Alerter(telegram, None).alert("z", "nowhere")  # no admin chat: only logged
+
+
+ESTIMATE = Estimate("https://www.otomoto.pl/x", 4000, 5000, 6)
+
+
+def test_the_message_goes_out_first_and_the_price_comparison_is_added_after(store):
+    sender, telegram = setup(store, [42])
+    sender.enricher = InstantEnricher(Enrichment(otomoto=ESTIMATE, seller=SellerInfo("3 jaar", 2, 5.0)))
+    sender.deliver(store.next_pending("c1", 10))
+    _, first = telegram.sent[0]
+    assert "🇵🇱" not in first.plain and [b[0] for b in first.buttons] == ["2dehands"]
+    assert status(store)["status"] == SENT
+    (chat, message_id, edited), = telegram.edits
+    assert (chat, message_id) == ("c1", 42)
+    assert "🇵🇱 €4000-5000" in edited.plain and "3 jaar, 2 reviews" in edited.plain
+    assert [b[0] for b in edited.buttons] == ["2dehands", "Otomoto"]
+
+
+def test_nothing_found_means_no_edit(store):
+    sender, telegram = setup(store, [42])
+    sender.enricher = InstantEnricher(Enrichment())
+    sender.deliver(store.next_pending("c1", 10))
+    assert telegram.sent and not getattr(telegram, "edits", [])
+
+
+def test_a_failed_edit_does_not_undo_the_delivery(store, monkeypatch):
+    monkeypatch.setattr("price_bot.delivery.time.sleep", lambda s: None)
+    sender, telegram = setup(store, [42])
+    telegram.edit_outcomes = [
+        RetryLater(3, "429", rate_limited=True),
+        BadRequest("Bad Request: message to edit not found"),
+    ]
+    sender.enricher = InstantEnricher(Enrichment(otomoto=ESTIMATE))
+    sender.deliver(store.next_pending("c1", 10))
+    assert status(store)["status"] == SENT and not getattr(telegram, "edits", [])
+
+
+def test_a_sender_wakes_up_when_a_listing_is_queued(store):
+    import threading
+    import time as clock
+
+    sender, telegram = setup(store, [])
+    sender.deliver(store.next_pending("c1", 10))  # the listing from setup
+    stop = threading.Event()
+    worker = threading.Thread(target=sender.run, args=(stop,), daemon=True)
+    worker.start()
+    clock.sleep(0.2)  # idle, waiting
+    queued = clock.monotonic()
+    store.record_listing("k", make_listing("m2", 2), clock.time(), MATCHED, None, [("cheap", "c1")])
+    while len(telegram.sent) < 2 and clock.monotonic() - queued < 2:
+        clock.sleep(0.005)
+    stop.set()
+    assert len(telegram.sent) == 2 and clock.monotonic() - queued < 0.2

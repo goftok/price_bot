@@ -45,6 +45,7 @@ class Site:
         self.runs = runs  # [(promoted ids, organic ids newest first), ...]
         self.requests: list[tuple[int, int]] = []
         self.promoted_at_publication: set[int] = set()
+        self.hidden: set[int] = set()  # counted in the result count but never shown (seen live)
 
     def items(self) -> list[tuple[int, bool]]:
         out = []
@@ -58,7 +59,7 @@ class Site:
         offset = int(qs["offset"][0]) // limit * limit
         self.requests.append((offset, limit))
         items = self.items()
-        chunk = items[offset : offset + limit]
+        chunk = [(n, p) for n, p in items[offset : offset + limit] if n not in self.hidden]
         return FakeResponse(body={"listings": [raw(n, p) for n, p in chunk], "totalResultCount": len(items)})
 
     def publish(self, run: int, number: int) -> None:
@@ -255,6 +256,41 @@ def test_a_known_listing_that_moves_into_the_run_does_not_stop_it(store, run):
     assert not any(LATE_KEY in (rows[f"m{300_000 + n}"]["detail"] or "") for n in range(1, 9))
 
 
+@pytest.mark.parametrize("where", ["top of the list", "run B's head"])
+def test_a_listing_counted_but_never_shown_costs_nothing(store, caplog, where):
+    """Seen live all day: pages one short on the same spot (29 of 30 at offset 0, 27 of 28 near the
+    main run's head); asking again does not help."""
+    caplog.set_level(logging.INFO)
+    site = make_site()
+    watcher, source = setup(store, site)
+    site.hidden.add(10 if where == "top of the list" else site.runs[1][1][2])
+    for n in range(6):
+        site.publish(n % 2, 300_000 + n)
+        watcher.poll_once(now=1010 + n)  # raises if the bot doubts the answer
+    assert sorted(sent(store)) == [f"m{300_000 + n}" for n in range(6)]
+    assert "asking again" not in caplog.text and "surveying" not in caplog.text
+
+
+@pytest.mark.parametrize("run", [0, 1])
+def test_a_listing_that_went_online_late_among_the_newest_does_not_stop_the_run(store, run):
+    """Seen live: m2475358704 (15 minutes older) sat above the main run's newest listing; the bot
+    took it for the end of the run above and read nothing above it for 4 minutes."""
+    site = make_site()
+    watcher, source = setup(store, site)
+    site.publish(run, 300_000)
+    watcher.poll_once(now=1010)
+    site.publish(run, 296_000)  # went online late: 4,000 ids (~15 min) older than the run's newest
+    watcher.poll_once(now=1015)
+    for n in range(1, 11):
+        site.publish(run, 300_000 + n)
+        watcher.poll_once(now=1020 + n)
+    assert sorted(sent(store)) == sorted(["m296000"] + [f"m{300_000 + n}" for n in range(11)])
+    state = next(iter(source._states.values()))
+    assert [h.position for h in state.heads][run] == site.position(300_010)
+    rows = store.seen_rows("k")
+    assert not any(LATE_KEY in (rows[f"m{300_000 + n}"]["detail"] or "") for n in range(11))
+
+
 def test_new_listing_with_paid_promotion_is_found_by_the_promoted_window(store):
     site = make_site()
     watcher, source = setup(store, site, promoted_every=2)
@@ -435,11 +471,12 @@ def test_listings_that_keep_stopping_early_fail_the_poll_but_keep_the_runs(store
 def simulate(store, seed: int, polls: int = 400):
     """Random traffic: new listings in every run (most in the big one), bursts, deleted listings,
     promoted blocks changing, now and then a new listing that is promoted right away or an old
-    promoted listing among the newest of a run, a promotion ending (the listing joins its run), and
-    answers that are missing listings."""
+    promoted listing among the newest of a run, a promotion ending (the listing joins its run), a
+    listing that went online late among the newest, listings counted but never shown, and answers
+    that are missing listings."""
     rng = random.Random(seed)
     promo_rng = random.Random(seed + 1_000)
-    clock = 2_473_000_000
+    clock = start = 2_473_000_000
     # like the real list late in the day: a sparse run on top, the main run, and a small third one
     a = ([clock - 40_000 - i * 977 for i in range(20)], [clock - i * 2_100 for i in range(60)])
     b = ([clock - 50_000 - i * 911 for i in range(30)], [clock - 7 - i * 270 for i in range(300)])
@@ -476,6 +513,15 @@ def simulate(store, seed: int, polls: int = 400):
         if promo_rng.random() < 0.02:  # an old promoted listing among the newest of a run
             run = promo_rng.choice([0, 1])
             site.runs[run][1].insert(promo_rng.randint(0, 3), Promo(clock - promo_rng.randint(50_000, 300_000)))
+        if promo_rng.random() < 0.02 and len(site.hidden) < 2:  # a listing counted but not shown (for a while)
+            site.hidden.add(promo_rng.choice([n for n, _ in site.items()[:150]]))
+        elif site.hidden and promo_rng.random() < 0.02:
+            site.hidden.pop()
+        if promo_rng.random() < 0.03 and clock - 6_000 > start:  # one that went online late, among the newest
+            run = promo_rng.choice([0, 1])
+            late = clock - promo_rng.randint(1_500, 6_000)
+            site.runs[run][1].insert(promo_rng.randint(0, 2), late)
+            published.append(late)
         if promo_rng.random() < 0.05:  # a promotion bought at publication ends: the listing joins its run
             run = promo_rng.choice([0, 1])
             block, organic = site.runs[run]
@@ -490,7 +536,7 @@ def simulate(store, seed: int, polls: int = 400):
         poll(watcher, now=1010 + i)
         requests.append(len(site.requests))
     for i in range(80):  # quiet time: the sweep covers the whole list
-        watcher.poll_once(now=5000 + i)
+        poll(watcher, now=5000 + i)
     return site, published, requests
 
 
@@ -505,4 +551,6 @@ def test_simulated_day_every_listing_is_sent(store, seed):
     late = [i for i in expected if LATE_KEY in (rows[i]["detail"] or "")]
     promoted_right_away = {f"m{n}" for n in site.promoted_at_publication}
     assert set(late) <= promoted_right_away  # only listings that were not in a run when published are found late
-    assert sum(requests) / len(requests) < 4  # one request per run, plus the sweep and the promoted blocks
+    # One request per run (3 here, 2 on the real site), the sweep, the promoted blocks, and what this
+    # harsh day costs on top (late arrivals, listings counted but not shown, bursts of bad answers).
+    assert sum(requests) / len(requests) < 4.2

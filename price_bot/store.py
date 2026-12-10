@@ -115,6 +115,8 @@ class Store:
         self._conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None, timeout=30)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.RLock()
+        self._queued = threading.Condition()  # signalled when a delivery is queued
+        self._queue_version = 0
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -166,6 +168,36 @@ class Store:
             (r["key"], r["source"], json.loads(r["query_json"]), json.loads(r["subscriptions_json"]))
             for r in self._query("SELECT * FROM searches")
         ]
+
+    def take_over(self, key: str, old_keys: list[str]) -> int:
+        """A search that replaces others (its query changed): it knows what they saw, continues from
+        their last poll (catch-up instead of a new baseline), and they are no longer watched.
+        Returns how many listings it took over."""
+        if not old_keys:
+            return 0
+        marks = ",".join("?" * len(old_keys))
+        with self._tx() as c:
+            state = c.execute("SELECT baselined_at FROM searches WHERE key = ?", (key,)).fetchone()
+            taken = 0
+            if state is not None and state["baselined_at"] is None:
+                taken = c.execute(
+                    "INSERT OR IGNORE INTO seen (search_key, listing_id, first_seen_at, sort_key, promoted, price_eur, "
+                    f"title, url, outcome, detail) SELECT ?, listing_id, first_seen_at, sort_key, promoted, price_eur, "
+                    f"title, url, outcome, detail FROM seen WHERE search_key IN ({marks})",
+                    (key, *old_keys),
+                ).rowcount
+                old = c.execute(
+                    f"SELECT MIN(baselined_at) AS b, MIN(last_ok_at) AS ok, MAX(floor_id) AS floor FROM searches "
+                    f"WHERE key IN ({marks}) AND baselined_at IS NOT NULL",
+                    old_keys,
+                ).fetchone()
+                if old["b"] is not None:
+                    c.execute(
+                        "UPDATE searches SET baselined_at = ?, last_ok_at = ?, floor_id = ? WHERE key = ?",
+                        (old["b"], old["ok"], old["floor"], key),
+                    )
+            c.execute(f"UPDATE searches SET subscriptions_json = '[]' WHERE key IN ({marks})", old_keys)
+            return taken
 
     def touch_ok(self, key: str, at: float) -> None:
         with self._tx() as c:
@@ -247,6 +279,20 @@ class Store:
                     "next_attempt_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (subscription, str(chat_id), listing.id, listing.source, listing_json, PENDING, at, at),
                 )
+        if deliveries:
+            with self._queued:
+                self._queue_version += 1
+                self._queued.notify_all()
+
+    @property
+    def queue_version(self) -> int:
+        """Changes whenever a delivery is queued (see ``wait_for_queue``)."""
+        return self._queue_version
+
+    def wait_for_queue(self, version: int, timeout: float) -> None:
+        """Wait until a delivery is queued after ``version`` was read, at most ``timeout`` seconds."""
+        with self._queued:
+            self._queued.wait_for(lambda: self._queue_version != version, timeout)
 
     def seen_rows(self, key: str) -> dict[str, sqlite3.Row]:
         return {r["listing_id"]: r for r in self._query("SELECT * FROM seen WHERE search_key = ?", (key,))}

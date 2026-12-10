@@ -44,6 +44,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import urlencode
@@ -67,6 +68,8 @@ TODAY, SINCE_YESTERDAY = "offeredSince:Vandaag", "offeredSince:Gisteren"
 JUMP_IDS = 1_000
 JUMP_WINDOW = 2
 ANCHORS = 5  # newest listings remembered per run, to find it again
+LOOKAHEAD = 5  # older listings in a row that may sit among a run's newest (went online late)
+BOUNDARY_RECHECK = 10  # polls before the end of the run above is looked at again (runs without a block)
 HEAD_LEAD = 3  # positions read in front of where a run is expected (deleted listings move it up)
 WINDOW_NEED = 16  # positions read around a run head per poll
 WINDOW_STEP = 20  # positions per extra request
@@ -79,6 +82,10 @@ TRACE_POLLS = 20  # polls remembered, logged when the sweep finds something the 
 # this many fewer results than the last one (and over 10% fewer), is asked again: in a few seconds
 # the list loses a handful of deleted listings, not more.
 SHRINK_SLACK = 5
+# A page with this many listings fewer than asked, while the result count says the list goes on, is
+# normal: 2dehands counts a listing it does not show (seen all day long on the same spot, e.g. 29 of
+# 30 at offset 0). It is used as it is: not asked again, and the list does not end there.
+SHORT_OK = 2
 RECHECKS = 2
 # Still missing listings after the re-asks: the poll fails, and only when this many polls in a row
 # (about a minute with the back-off) get such answers are they believed (the daily reset).
@@ -217,6 +224,9 @@ class RunHead:
     promoted_before: int = 0  # promoted listings right in front of it
     anchors: list[tuple[str, int]] = field(default_factory=list)  # (id, position) of its newest organic listings
     misses: int = 0  # sweeps over this position that did not see a run start
+    # The last listing of the run above and the first organic one above it, once checked: no need to
+    # look further again while nothing new comes in between.
+    boundary: Optional[tuple[str, Optional[str], int]] = None  # (listing, first above it, poll checked)
     last: str = ""  # how the last poll found it, for the trace
 
 
@@ -224,15 +234,16 @@ def _organic(item: Listing) -> bool:
     return not item.promoted and item.sort_key is not None
 
 
-def _anchors(entries: list[tuple[int, Listing]], start: int) -> list[tuple[str, int]]:
-    """The newest organic listings of the run starting at ``start`` (up to the next run start)."""
+def _anchors(entries: list[tuple[int, Listing]], start: int, newest: Optional[int] = None) -> list[tuple[str, int]]:
+    """The newest organic listings of the run starting at ``start`` (up to the next run start).
+    ``newest``: the run's newest id (older listings that went online late can sit on top)."""
     anchors: list[tuple[str, int]] = []
     previous: Optional[int] = None
     for position, item in entries:
         if position < start or not _organic(item):
             continue
         assert item.sort_key is not None
-        if previous is not None and item.sort_key > previous + JUMP_IDS:
+        if previous is not None and item.sort_key > max(previous, newest or 0) + JUMP_IDS:
             break  # the next run
         anchors.append((item.id, position))
         previous = item.sort_key
@@ -306,6 +317,7 @@ class _State:
     sweep_context: Optional[list[int]] = None
     rolled_over: bool = False
     floor: Optional[int] = None  # newest id of the first survey: older listings were online before
+    last_poll: Optional["_Poll"] = None  # what this poll read, for the sweep that follows it
     trace: deque = field(default_factory=lambda: deque(maxlen=TRACE_POLLS))  # what the last polls did
 
 
@@ -322,14 +334,17 @@ class TwoDehands(Source):
     baseline_pages = SURVEY_PAGES
     audit_pages = 120  # the whole "since yesterday" list fits
     monotonic_ids = True
-    sweep_every = 4  # polls between two sweep pages
-    promoted_every = 10  # polls between two reads of the promoted blocks in front of each run
+    # Polls come every ~6-7 s, so these stay as frequent in time as they were at 12 s.
+    sweep_every = 5  # polls between two sweep pages
+    promoted_every = 15  # polls between two reads of the promoted blocks in front of each run
+    deep_every = 60  # polls between two reads past each run's newest known listings
     recheck_pause = 1.0  # seconds before asking again after an answer that is missing listings
 
     def __init__(self, http):
         super().__init__(http)
         self.categories: dict[int, dict] = {}
         self._states: dict[str, _State] = {}
+        self._pool = ThreadPoolExecutor(max_workers=MAX_RUNS, thread_name_prefix="2dehands")
         self._totals: dict[str, int] = {}  # result count of the last answer, per query
         self._doubted: dict[str, int] = {}  # polls in a row that ended on an answer missing listings
         self._doubtful: set[str] = set()  # queries that got such an answer in the current poll
@@ -346,7 +361,8 @@ class TwoDehands(Source):
         key = self._key(query)
         expected = self._totals.get(key)
         page = self._fetch_once(query, offset, limit)
-        for attempt in range(1, RECHECKS + 1):
+        settled = self._doubted.get(key, 0) >= BELIEVE_AFTER_POLLS  # the same for a while: not a blip
+        for attempt in range(1, 0 if settled else RECHECKS + 1):
             if not self._partial(page, offset, limit, expected):
                 break
             # Now and then 2dehands leaves out whole runs, and a moment later everything is back.
@@ -391,8 +407,13 @@ class TwoDehands(Source):
 
     @staticmethod
     def _stops_early(page: Page, offset: int, limit: int, total: Optional[int]) -> bool:
-        """The listings stop although the list goes on (a real last page ends at the result count)."""
-        return total is not None and page.raw_count < limit and offset + page.raw_count < total - SHRINK_SLACK
+        """The listings stop although the list goes on (a real last page ends at the result count;
+        one or two missing is a listing counted but not shown)."""
+        return (
+            total is not None
+            and page.raw_count < limit - SHORT_OK
+            and offset + page.raw_count < total - SHRINK_SLACK
+        )
 
     def _fetch_once(self, query: dict[str, Any], offset: int, limit: int) -> Page:
         url = build_url(query, offset=offset, limit=limit)
@@ -426,9 +447,11 @@ class TwoDehands(Source):
 
         total = to_int(data.get("totalResultCount"))
         max_page = to_int(data.get("maxAllowedPageNumber"))
-        has_more = len(data["listings"]) >= limit
         if total is not None:
-            has_more = has_more and offset + limit < total
+            # The result count decides: a page a few short (listings counted but not shown) is not the end.
+            has_more = bool(data["listings"]) and offset + limit < total
+        else:
+            has_more = len(data["listings"]) >= max(1, limit - SHORT_OK)
         if max_page is not None and limit == PAGE_SIZE:
             has_more = has_more and offset // limit + 1 < max_page
         return Page(
@@ -442,7 +465,9 @@ class TwoDehands(Source):
         )
 
     def _get(self, poll: _Poll, state: _State, offset: int, limit: int) -> Page:
-        page = self._fetch(poll.query, offset, limit)
+        return self._apply(poll, state, self._fetch(poll.query, offset, limit), offset, limit)
+
+    def _apply(self, poll: _Poll, state: _State, page: Page, offset: int, limit: int) -> Page:
         poll.reads.append((offset, limit, page.raw_count))
         poll.requests += 1
         poll.scan.pages += 1
@@ -452,9 +477,12 @@ class TwoDehands(Source):
             if state.total and state.total >= 100 and page.total < state.total * 0.5:
                 state.rolled_over = True
             state.total = page.total
-        if page.raw_count < limit:  # the list ends here
+        goes_on = page.total is not None and offset + page.raw_count < page.total - SHRINK_SLACK
+        if page.raw_count < limit and not goes_on:  # the list ends here
             end = offset + page.raw_count
             state.total = end if state.total is None else min(state.total, end)
+        elif page.raw_count < limit:
+            poll.read.update(range(offset, offset + limit))  # what is there was read (one not shown)
         return page
 
     def _cover(self, poll: _Poll, state: _State, start: int, end: int) -> None:
@@ -499,16 +527,32 @@ class TwoDehands(Source):
                 except TrackingLost as exc:
                     log.warning("2dehands: %s; surveying the result list again", exc)
                     self._survey(poll, state)
-            if state.polls % self.sweep_every == 0:
-                self._sweep(poll, state)
         except Exception as exc:
             if not isinstance(exc, (FetchError, SourceError)):
                 state.surveyed = False  # whatever went wrong, start from a fresh survey next time
             self._record(poll, state, f"failed: {type(exc).__name__}")
             raise
         self._record(poll, state, f"{len(poll.scan.listings)} listings")
+        state.last_poll = poll
         if key not in self._doubtful:
             self._doubted.pop(key, None)  # a poll with only good answers
+        return poll.scan
+
+    def collect_more(self, query: dict[str, Any], *, known: KnownIds) -> Optional[Scan]:
+        """The background sweep (every ``sweep_every`` polls), after what the poll found is queued."""
+        state = self._state(query)
+        poll, state.last_poll = state.last_poll, None
+        if poll is None or not state.surveyed or state.polls % self.sweep_every:
+            return None
+        poll.scan, poll.known, reads = Scan(), known, len(poll.reads)
+        try:
+            self._sweep(poll, state)
+        except Exception as exc:
+            if not isinstance(exc, (FetchError, SourceError)):
+                state.surveyed = False
+            raise
+        if state.trace and len(poll.reads) > reads:
+            state.trace[-1] += " + sweep " + " ".join(f"{o}+{n}/{lim}" for o, lim, n in poll.reads[reads:])
         return poll.scan
 
     def _survey(self, poll: _Poll, state: _State) -> None:
@@ -536,6 +580,7 @@ class TwoDehands(Source):
 
     def _follow_heads(self, poll: _Poll, state: _State, *, deep: bool) -> None:
         read_promoted = state.polls % self.promoted_every == 0
+        self._prefetch(poll, state)
         lower, shift = 0, 0
         kept: list[RunHead] = []
         for head in state.heads:
@@ -544,10 +589,26 @@ class TwoDehands(Source):
             if state.rolled_over:
                 raise TrackingLost(f"'today' rolled over ({state.total} results left)")
             if kept and head.position <= kept[-1].position:
+                log.info("2dehands: the run at position %d is part of the run above; following that one", head.position)
                 continue  # it merged with the run above
             kept.append(head)
             lower = head.position + 1
         state.heads = kept
+
+    def _prefetch(self, poll: _Poll, state: _State) -> None:
+        """Read where every run's newest listing should be, all at once: one round trip, not one
+        per run. (Usually enough; if a run moved further, following it reads more.)"""
+        windows, lower = [], 0
+        for head in state.heads:
+            window = window_for(max(lower, head.position - HEAD_LEAD), WINDOW_NEED)  # the window _follow reads
+            if window not in windows:
+                windows.append(window)
+            lower = head.position + 1
+        if len(windows) < 2:
+            return
+        pages = list(self._pool.map(lambda w: self._fetch(poll.query, *w), windows))
+        for (offset, limit), page in zip(windows, pages):
+            self._apply(poll, state, page, offset, limit)
 
     def _follow(
         self,
@@ -593,12 +654,18 @@ class TwoDehands(Source):
             found = self._find_anchor(poll, head, lower)
         anchor, anchor_before = found
 
-        # 2. Walk up from it to the newest listing of the run: up to the end of the run above (much
-        #    older listings, or the newest of the run above). Listings in between that we already
-        #    know (they went online late, or were promoted first) are part of the run too.
+        # 2. Walk up from it to the newest listing of the run, i.e. to the end of the run above. A
+        #    run starts right after its block of promoted listings; new listings, and older ones that
+        #    went online late (moderation; several at once), show up just below that block. So for a
+        #    run with a promoted block, older listings before the block are part of the run (at most
+        #    LOOKAHEAD in a row: a longer stretch is the run above after all); past the block comes
+        #    the run above. For a run without a block, much older listings mark the run above, unless
+        #    one of the next few is not (late ones), and the newest of the run above mean it is all
+        #    one run. Listings we already know are part of the run too.
         top, below = anchor, poll.entries[anchor].sort_key or 0
         position = anchor - 1
-        promoted_streak = False
+        promoted_streak, crossed_block = 0, False
+        late, top_before_late = 0, top
         stop = "top of the list"
         while position >= lower:
             if position not in poll.read:
@@ -614,16 +681,49 @@ class TwoDehands(Source):
             if item is None or item.sort_key is None:
                 continue
             if item.promoted:
-                # Not in the run's order: the block in front of the run, or now and then an old
-                # one among its newest listings. Look past it, as far as this poll has read.
-                promoted_streak = True
+                # The block in front of the run, or now and then an old one among its newest
+                # listings: look past it, as far as this poll has read.
+                promoted_streak += 1
                 continue
-            promoted_streak = False
+            # A single promoted listing among the newest is not the run's block (20-37 of them live).
+            crossed_block = crossed_block or promoted_streak >= min(2, max(1, head.promoted_before))
+            promoted_streak = 0
             if item.sort_key < below - JUMP_IDS:
+                if head.promoted_before and not crossed_block and late < LOOKAHEAD:
+                    if not late:
+                        top_before_late = top
+                    late, top = late + 1, position + 1  # went online late: still this run
+                    continue
+                if late:
+                    top = top_before_late  # a longer stretch of older listings: the run above after all
+                if head.promoted_before or crossed_block:
+                    stop = f"older {item.id} at {position + 1}"
+                    break  # the run above
+                if (
+                    head.boundary
+                    and head.boundary[:2] == (item.id, self._organic_above(poll, position, lower))
+                    and state.polls - head.boundary[2] < BOUNDARY_RECHECK
+                ):
+                    stop = f"end of the run above {item.id} at {position + 1}"
+                    break
+                verdict = self._run_goes_on(poll, state, position, lower, below, above)
+                if verdict == "on":
+                    continue  # one that went online late, among the newest: the run goes on above it
+                if verdict == "joins":
+                    # Past the late ones come the newest listings of the run above: it is all one run.
+                    stop, top = f"part of the run above (past {item.id} at {position + 1})", lower - 1
+                    break
                 stop = f"older {item.id} at {position + 1}"
+                head.boundary = (item.id, self._organic_above(poll, position, lower), state.polls)
                 break  # much older: the end of the run above
+            late = 0
             if item.id in above:
-                stop = f"run above {item.id} at {position + 1}"
+                if not crossed_block:
+                    # Straight into the newest listings of the run above, with no promoted block or
+                    # older listings in between: it is all one run (late ones made it look like two).
+                    stop, top = f"part of the run above (reached {item.id} at {position + 1})", lower - 1
+                else:
+                    stop = f"run above {item.id} at {position + 1}"
                 break  # a short run above that is all newer than this one
             top, below = position + 1, max(below, item.sort_key)
         head.last = f"{poll.entries[anchor].id}@{anchor} up to {top}, stopped: {stop}"
@@ -646,7 +746,7 @@ class TwoDehands(Source):
         end = top
         while end in poll.read:
             end += 1
-        head.anchors = _anchors(self._entries(poll, top, end), top) or head.anchors
+        head.anchors = _anchors(self._entries(poll, top, end), top, below) or head.anchors
         return anchor - anchor_before
 
     @staticmethod
@@ -664,6 +764,39 @@ class TwoDehands(Source):
         """For the log: what this poll saw, e.g. a short or empty page (to tell a real change
         of the list from a bad answer)."""
         return f" (read {len(poll.read)} positions, {len(poll.entries)} listings; the list has {state.total} results)"
+
+    @staticmethod
+    def _organic_above(poll: _Poll, position: int, lower: int) -> Optional[str]:
+        """Id of the first organic listing at or above ``position``, as far as this poll read."""
+        while position >= lower and position in poll.read:
+            item = poll.entries.get(position)
+            if item is not None and _organic(item):
+                return item.id
+            position -= 1
+        return None
+
+    def _run_goes_on(self, poll: _Poll, state: _State, position: int, lower: int, below: int, above: set[str]) -> str:
+        """Above older listings at ``position``: "on" if one of the next few organic listings (as far
+        as this poll read) is not much older than the run's newest so far (the older ones went online
+        late; seen live: ~15 min, and moderation approves several at once); "joins" if that listing is
+        one of the newest of the run above (so it is one run); "end" if they are all older (the end of
+        the run above)."""
+        organic = 0
+        while position >= lower and organic < LOOKAHEAD:
+            if position not in poll.read:  # read on (once per older listing: see RunHead.boundary)
+                self._cover(poll, state, max(lower, position - WINDOW_STEP + 1), position + 1)
+                if position not in poll.read:
+                    break
+            item = poll.entries.get(position)
+            position -= 1
+            if item is None or item.sort_key is None or item.promoted:
+                continue
+            if item.sort_key >= below - JUMP_IDS:
+                return "joins" if item.id in above else "on"
+            if item.id in above:
+                return "end"  # a short run above, all of it older
+            organic += 1
+        return "end"
 
     @staticmethod
     def _find_anchor(poll: _Poll, head: RunHead, lower: int) -> Optional[tuple[int, int]]:

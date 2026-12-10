@@ -13,10 +13,10 @@ import time
 from typing import Optional
 
 from price_bot.enrich import Enricher, Enrichment
-from price_bot.messages import build_message
-from price_bot.models import Subscription
+from price_bot.messages import OutgoingMessage, build_message
+from price_bot.models import Listing, Subscription
 from price_bot.store import Delivery, Store
-from price_bot.telegram import BadRequest, ChatMigrated, PermanentError, RetryLater, Telegram
+from price_bot.telegram import BadRequest, ChatMigrated, PermanentError, RetryLater, Telegram, TelegramError
 
 log = logging.getLogger(__name__)
 
@@ -82,9 +82,11 @@ class ChatSender:
         log.info("delivery worker for %s started", self.name)
         while not stop.is_set():
             try:
+                version = self.store.queue_version
                 delivery = self.store.next_pending(self.chat_id, time.time())
                 if delivery is None:
-                    stop.wait(0.5)
+                    # Wake up as soon as a listing is queued (retries that are due: within 0.5 s).
+                    self.store.wait_for_queue(version, 0.5)
                     continue
                 pause = self.deliver(delivery)
                 stop.wait(pause)
@@ -93,11 +95,14 @@ class ChatSender:
                 stop.wait(5)
 
     def deliver(self, delivery: Delivery) -> float:
-        """Try to send one delivery. Returns how long to pause before the next one."""
+        """Try to send one delivery. Returns how long to pause before the next one.
+
+        The message goes out right away; the price comparison and seller details are looked up
+        afterwards and added by editing it, so they never delay it."""
         listing = delivery.listing
         subscription = self.subscriptions.get(delivery.subscription)
-        enrichment = self.enricher.enrich(listing) if self.enricher else Enrichment()
-        message = build_message(listing, enrichment, subscription.distance_label if subscription else None)
+        label = subscription.distance_label if subscription else None
+        message = build_message(listing, None, label)
         now = time.time()
         try:
             message_id = self.telegram.send_listing(self.target_chat_id, message)
@@ -146,4 +151,35 @@ class ChatSender:
         log.info(
             "sent %s %s → %s (%s) in %.1fs", listing.source, listing.id, delivery.subscription, listing.title[:60], lag
         )
+        if self.enricher and self.enricher.active and message_id is not None:
+            chat = self.target_chat_id
+
+            def then(found: Enrichment) -> None:
+                self.add_details(chat, message_id, listing, label, message, found)
+
+            self.enricher.enrich_later(listing, then)
         return self.min_interval_s
+
+    def add_details(
+        self,
+        chat_id: str,
+        message_id: int,
+        listing: Listing,
+        label: Optional[tuple[str, tuple[float, float]]],
+        sent: OutgoingMessage,
+        enrichment: Enrichment,
+    ) -> None:
+        """Edit a sent listing to add what the lookups found (nothing to add: no edit)."""
+        full = build_message(listing, enrichment, label)
+        if (full.html, full.buttons) == (sent.html, sent.buttons):
+            return
+        for _ in range(3):
+            try:
+                self.telegram.edit_listing(chat_id, message_id, full)
+                return
+            except RetryLater as exc:
+                time.sleep(min(exc.seconds, 60))
+            except TelegramError as exc:
+                log.warning("%s: could not add the details to %s: %s", self.name, listing.id, exc)
+                return
+        log.warning("%s: gave up adding the details to %s (rate limited)", self.name, listing.id)

@@ -63,8 +63,9 @@ def setup(store, site: Site):
     return watcher, alerts
 
 
-def poll(watcher: Watcher, deep: bool, now: float) -> None:
-    watcher.stats.polls = 0 if deep else 1
+def poll(watcher: Watcher, full: bool, now: float) -> None:
+    """One poll; ``full``: the whole-list read is due."""
+    watcher.source._next_full_read = 0 if full else float("inf")
     watcher.poll_once(now=now)
 
 
@@ -80,7 +81,16 @@ def test_first_start_records_the_whole_list(store):
     site = Site(250)
     setup(store, site)
     assert len(store.seen_rows("k")) == 250
-    assert site.requests == [(0, 100), (1, 100), (2, 100)]
+    assert site.requests == [(0, 400)]
+
+
+def test_the_first_poll_after_a_start_reads_the_whole_list(store):
+    site = Site(250)
+    watcher, _ = setup(store, site)
+    site.ids.insert(100, "went-online-meanwhile")
+    site.requests.clear()
+    watcher.poll_once(now=1010)
+    assert sent(store) == ["went-online-meanwhile"] and site.requests == [(0, 20), (0, 400)]
 
 
 def test_new_listing_on_top_costs_one_request(store):
@@ -88,18 +98,18 @@ def test_new_listing_on_top_costs_one_request(store):
     watcher, _ = setup(store, site)
     site.ids.insert(0, "new")
     site.requests.clear()
-    poll(watcher, deep=False, now=1010)
+    poll(watcher, full=False, now=1010)
     assert sent(store) == ["new"] and site.requests == [(0, 20)]
 
 
-def test_listing_entering_further_down_is_found_by_the_next_deep_poll(store):
+def test_listing_entering_further_down_is_found_by_the_next_full_read(store):
     site = Site(250)
     watcher, alerts = setup(store, site)
     site.ids.insert(73, "price-lowered")
     for i in range(3):
-        poll(watcher, deep=False, now=1010 + i)
+        poll(watcher, full=False, now=1010 + i)
     assert sent(store) == []
-    poll(watcher, deep=True, now=1020)
+    poll(watcher, full=True, now=1020)
     assert sent(store) == ["price-lowered"]
     row = store.seen_rows("k")["price-lowered"]
     assert row["outcome"] == MATCHED and LATE_KEY in row["detail"]
@@ -111,7 +121,7 @@ def test_many_unknown_listings_further_down_are_not_sent(store):
     watcher, alerts = setup(store, site)
     site.ids[100:100] = [f"odd-{i}" for i in range(30)]  # e.g. the site stopped applying a filter
     site.ids.insert(0, "new")
-    poll(watcher, deep=True, now=1010)
+    poll(watcher, full=True, now=1010)
     assert sent(store) == ["new"]
     rows = store.seen_rows("k")
     assert all(rows[f"odd-{i}"]["outcome"] == BASELINE for i in range(30))
@@ -122,7 +132,7 @@ def test_audit_checks_again_before_reporting_a_listing_as_missed(store):
     site = Site(250)
     watcher, _ = setup(store, site)
     site.ids.insert(0, "top")
-    poll(watcher, deep=False, now=1010)
+    poll(watcher, full=False, now=1010)
     sent(store)
     site.ids.insert(60, "price-lowered")  # after the last deep poll, before the audit
     search = WatchedSearch("k", "autoscout24", {}, [MID])
@@ -133,7 +143,7 @@ def test_audit_checks_again_before_reporting_a_listing_as_missed(store):
     assert [p.listing_id for p in result.problems] == ["price-lowered"]
 
     def wait(seconds: float) -> bool:  # meanwhile the bot's next deep poll finds it
-        poll(watcher, deep=True, now=2000 + seconds / 2)
+        poll(watcher, full=True, now=2000 + seconds / 2)
         sent(store)
         return False
 
@@ -141,7 +151,14 @@ def test_audit_checks_again_before_reporting_a_listing_as_missed(store):
     assert result.ok and (result.expected, result.delivered, result.late) == (2, 2, 1)
 
 
-def test_the_whole_list_is_read_about_once_a_minute(store):
-    source = AutoScout24(FakeHttp(Site(10)))
-    watcher = Watcher("k", source, {}, [MID], store, interval_s=8)
-    assert watcher.deep_every * watcher.interval_s <= 70
+def test_the_whole_list_is_read_often(store):
+    assert AutoScout24.full_read_every_s <= 30
+
+
+def test_dozens_of_listings_that_went_online_during_a_downtime_are_sent(store):
+    site = Site(400)
+    watcher, alerts = setup(store, site)
+    for n in range(30):  # approved while the bot was down: spread over the list
+        site.ids.insert(10 + n * 12, f"approved-{n}")
+    poll(watcher, full=True, now=1010)
+    assert sorted(sent(store)) == sorted(f"approved-{n}" for n in range(30)) and alerts.messages == []
