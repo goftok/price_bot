@@ -23,6 +23,16 @@ def _float(name: str, default: float) -> float:
     return float(value) if value is not None else default
 
 
+def _clock(value: Optional[str]) -> Optional[str]:
+    """ "03:30" -> "03:30"; "off" or "" -> None."""
+    if not value or value.lower() in ("off", "no", "0", "false"):
+        return None
+    hour, _, minute = value.partition(":")
+    if not (hour.isdigit() and minute.isdigit() and int(hour) < 24 and int(minute) < 60):
+        raise ValueError(f"NIGHTLY_AT must look like 03:30 (or off), not {value!r}")
+    return f"{int(hour):02d}:{int(minute):02d}"
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: Optional[str]
@@ -36,6 +46,9 @@ class Settings:
     rate_limit_2dehands: float
     rate_limit_autoscout24: float
     speed: float  # percent of the fastest polling (SPEED=50: half the requests)
+    nightly_at: Optional[str]  # "03:30" Brussels time; None: no nightly check
+    nightly_sample: int  # listings per site whose page is read for the publication time
+    nightly_rate: float  # requests per minute per site for the nightly check
     enrich_otomoto: bool
     enrich_seller: bool
     audit_interval_min: float
@@ -65,6 +78,9 @@ class Settings:
             rate_limit_2dehands=_float("RATE_LIMIT_2DEHANDS", 26.0),
             rate_limit_autoscout24=_float("RATE_LIMIT_AUTOSCOUT24", 24.0),
             speed=min(100.0, max(1.0, _float("SPEED", 100.0))),
+            nightly_at=_clock(_env("NIGHTLY_AT", "03:30")),
+            nightly_sample=int(_float("NIGHTLY_SAMPLE", 100)),
+            nightly_rate=_float("NIGHTLY_RATE", 10.0),
             enrich_otomoto=_bool("ENRICH_OTOMOTO", True),
             enrich_seller=_bool("ENRICH_SELLER", True),
             audit_interval_min=_float("AUDIT_INTERVAL_MIN", 60.0),

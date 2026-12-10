@@ -43,17 +43,27 @@ comparison against **otomoto.pl** (Poland).
   answers with lists missing (the listings stop early, or "0 results") and a moment later
   everything is back, so such an answer is asked again before the bot believes it.
 * **Rate limits.** 2dehands blocks an address (HTTP 403) above ~140 requests in 5 minutes.
-  AutoScout24 answered 429 after ~145 requests at one a second and then limited the address more
-  strictly for a while; 23 a minute ran for 13 hours without one. All requests to a site go
-  through one limiter (`RATE_LIMIT_2DEHANDS`, `RATE_LIMIT_AUTOSCOUT24`: 26 and 24 a minute by
-  default); 90% of it is for polling, the rest for the seller lookups and the audit. `SPEED=50`
-  halves all requests. If a site blocks the bot anyway (e.g. because other traffic shares the
-  outgoing address), the bot backs off, tries again at least once a minute and carries on where it
-  stopped: listings published during the block are sent when it ends.
+  AutoScout24 limits how often the same URL is asked for (HTTP 429): about 25 in a row, then
+  roughly 10-12 a minute; different URLs barely count. How strict it is differs between addresses
+  (on Railway it blocked at a rate that ran fine elsewhere). All requests to a site go through one
+  limiter; `RATE_LIMIT_2DEHANDS` and `RATE_LIMIT_AUTOSCOUT24` (26 and 24 a minute) are the most
+  it uses, 90% of it for polling, the rest for the seller lookups and the audit. **When a site
+  blocks, the bot slows down by itself**: that site's rate drops by 20%, rises again by 5% after
+  every 10 minutes without a block, but for 6 hours stays below the rate that was blocked. It
+  settles just under the address's limit instead of running into it every few minutes. The rate
+  it learned is kept across restarts, logged in the heartbeat (`site 17.3/24 requests/min`) and
+  shown in the night report. AutoScout24's whole-list read then also happens less often, so the
+  top of the list is still polled often. `SPEED=50` halves all requests. During a block the bot
+  tries again at least once a minute (or when the site says, `Retry-After`) and carries on where
+  it stopped: listings published during the block are sent when it ends.
 * **Self-check.** Every `AUDIT_INTERVAL_MIN` the bot crawls each search completely, independently
   of the watcher, and reports to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 154/154 delivered`, or
   lists every matching listing that didn't reach the chat. Listings that only the background sweep
   found are counted as "found late".
+* **Night check.** At 03:30 (Brussels) the bot looks at what it sent in the last 24 hours: a
+  listing that is no longer online gets "❌ NO LONGER ONLINE (sold or removed)" on top of its
+  message, a reserved one "⏸️ RESERVED", and a report with speed and completeness goes to
+  `ADMIN_CHAT_ID` (see [Night report](#night-report)).
 
 ## Setup
 
@@ -76,11 +86,14 @@ poetry run python main.py
 | `DATA_DIR` | `data` | where the SQLite database lives; **must be persistent** (Railway volume) |
 | `DRY_RUN` | `0` | `1` = log messages instead of sending them |
 | `SPEED` | `100` | percent of the fastest polling; `50` = half the requests |
-| `RATE_LIMIT_2DEHANDS` | `26` | requests per minute to 2dehands, everything together (polls use 90%) |
+| `RATE_LIMIT_2DEHANDS` | `26` | most requests per minute to 2dehands, everything together (polls use 90%); lower by itself when the site blocks |
 | `RATE_LIMIT_AUTOSCOUT24` | `24` | the same for AutoScout24 |
 | `POLL_INTERVAL_2DEHANDS` | `1` | shortest time between polls in seconds (the budget usually decides) |
 | `POLL_INTERVAL_AUTOSCOUT24` | `1` | the same for AutoScout24 |
 | `AUDIT_INTERVAL_MIN` | `60` | self-check interval, `0` disables it |
+| `NIGHTLY_AT` | `03:30` | Brussels time of the night check and report, `off` disables it |
+| `NIGHTLY_SAMPLE` | `100` | listing pages per site read at night for the publication times |
+| `NIGHTLY_RATE` | `10` | requests per minute of the night check (inside the site's budget) |
 | `CATCHUP_WINDOW_MIN` | `180` | after longer downtime the bot re-baselines instead of sending a backlog |
 | `ENRICH_OTOMOTO` / `ENRICH_SELLER` | `1` | otomoto price comparison / 2dehands seller info |
 | `PLN_PER_EUR` | live NBP rate | fixed exchange rate override |
@@ -124,6 +137,47 @@ delivered and which of those are still not delivered now (exit code 1 if any).
 To check again from scratch, run it without `--history`: it crawls the sites itself (on 2dehands
 "since yesterday", so the evening before is covered too; `--today-only` for a quicker run). It
 reads slowly (5 requests a minute) so that, next to the bot, 2dehands does not block the address.
+
+## Night report
+
+Every night at `NIGHTLY_AT` (03:30 Brussels time, when hardly anything is published) the bot
+checks the last 24 hours and sends a report to `ADMIN_CHAT_ID`. Per site:
+
+* **Sent**: how many listings went to the chats.
+* **Published → in the chat** (2dehands) / **Created → in the chat** (AutoScout24): median,
+  mean, 90th percentile, and the share that arrived within 10, 15, 30 and 60 s. The publication
+  time is only on the listing's own page, so up to `NIGHTLY_SAMPLE` pages per site are read for
+  it. AutoScout24 shows a listing in its search about 30 s after it was created, so its numbers
+  can't get much below that.
+* **Found → in the chat**: from the moment the bot saw a listing to the moment Telegram accepted
+  the message (normally under a second).
+* **Completeness**: every listing that matches a config and was online since yesterday, against
+  what was sent, e.g. `✅ cars_2dehands_4: 412/412 of the matching listings online since yesterday
+  delivered (100.0%)`. Each one that was lost is listed with its link and why ("never seen by the
+  bot", "sending failed (…)", …), for debugging.
+* **No longer online**: how many of the sent listings are gone or reserved, and how many
+  messages were marked.
+
+Then, for the bot: restarts in the last 24 hours, polls, requests and errors per watcher since the
+last report, and Telegram sent/failed/waiting.
+
+**Marking sent messages.** A sent listing that is still in the site's result list is online
+(on 2dehands the list also says whether it is reserved), which costs no extra requests. Only
+listings missing from the list get their page checked. Neither site tells sold from removed:
+2dehands answers HTTP 410 "Dit zoekertje is helaas verlopen" for both, AutoScout24 404 or status
+"Inactive". Such a message is edited to start with `❌ NO LONGER ONLINE (sold or removed) · 10.12
+03:41`; a reserved one with `⏸️ RESERVED`, which comes off again if the listing is available
+again. The rest of the message (price comparison, seller) stays as it was. If a site blocks the
+check (403/429), it stops for that night and the report says so; the watchers keep their budget.
+
+The whole night check takes about 10-20 minutes (about 60 requests for the 2dehands list, 10 for
+AutoScout24, plus the pages) and only uses what the watchers leave of each site's budget. Run it
+now (it uses the same `.env` / `DATA_DIR` as the bot, and reads at 5 requests a minute per site so
+that it can run next to the bot; that makes it slower):
+
+```shell
+poetry run python -m price_bot.nightly --no-send   # print the report; --no-edit: don't touch messages
+```
 
 ## Tests
 

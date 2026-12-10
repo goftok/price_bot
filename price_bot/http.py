@@ -5,7 +5,7 @@ import random
 import re
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
 import requests
@@ -25,54 +25,155 @@ DEFAULT_HEADERS = {
 # Not 429: "too many requests" is not retried at once; the caller backs off.
 RETRY_STATUSES = {500, 502, 503, 504}
 BACKGROUND_RESERVE = 2  # tokens a background client leaves for the watchers
+# A site that answers 429 (AutoScout24) or 403 (2dehands' "Request blocked") gets fewer requests:
+BLOCKED = {403, 429}
+SLOW_DOWN = 0.8  # the rate drops by 20% ...
+BLOCK_COOLDOWN_S = 60  # ... once per block (the failed requests of one block count once)
+RAISE_EVERY_S = 600  # without a block it rises again every 10 minutes ...
+RAISE_STEP = 0.05  # ... by 5% of the configured rate,
+HOLD_S = 6 * 3600  # but for 6 hours stays below the rate that was blocked:
+HOLD_SHARE = 0.95  # at most 95% of it
+MIN_SHARE = 0.25  # never below a quarter of the configured rate
 
 
 class FetchError(Exception):
     """A request failed after all retries."""
 
-    def __init__(self, message: str, status: Optional[int] = None):
+    def __init__(self, message: str, status: Optional[int] = None, retry_after: Optional[float] = None):
         super().__init__(message)
         self.status = status
+        self.retry_after = retry_after  # seconds, when the site said how long to wait
 
 
 class RateLimiter:
-    """Token bucket shared by every client that talks to one host.
+    """Token bucket shared by every client that talks to one host, with a rate that adapts.
 
     ``acquire(reserve=n)`` only takes a token while more than ``n`` are left, so background work
     (the audit) uses the spare capacity and never delays the watchers.
+
+    The configured rate is the most it will use. The limit a site actually enforces is not
+    published and differs between addresses (on Railway AutoScout24 blocked at a rate that ran
+    fine elsewhere), so when the site blocks (``blocked()``: HTTP 429/403) the rate drops by 20%;
+    without blocks it rises slowly again, but for 6 hours stays just below the rate that was
+    blocked. It settles just under the address's limit instead of hitting it every few minutes.
     """
 
-    def __init__(self, per_minute: float, burst: int):
-        self.rate = per_minute / 60.0
+    def __init__(self, per_minute: float, burst: int, name: str = "", clock: Callable[[], float] = time.time):
+        self.name = name
+        self.max_rate = per_minute / 60.0
+        self.rate = self.max_rate
         self.capacity = float(burst)
         self.tokens = float(burst)
         self.updated = time.monotonic()
+        self.clock = clock  # wall clock for the adaptation (it is saved across restarts)
+        self.changed_at = clock()
+        self.blocked_at: Optional[float] = None
+        self.blocked_rate: Optional[float] = None  # requests per minute when it was last blocked
+        self.blocks = 0  # since start
+        self.on_change: Optional[Callable[["RateLimiter"], None]] = None
         self._lock = threading.Lock()
+
+    @property
+    def per_minute(self) -> float:
+        return self.rate * 60.0
 
     def acquire(self, reserve: int = 0) -> float:
         """Block until a token is available; returns the seconds waited."""
         waited = 0.0
         while True:
+            raised = False
             with self._lock:
+                raised = self._maybe_raise()
                 now = time.monotonic()
                 self.tokens = min(self.capacity, self.tokens + (now - self.updated) * self.rate)
                 self.updated = now
                 if self.tokens >= 1 + reserve:
                     self.tokens -= 1
-                    return waited
-                wait = (1 + reserve - self.tokens) / self.rate
+                    taken = True
+                else:
+                    taken = False
+                    wait = max(0.001, (1 + reserve - self.tokens) / self.rate)  # > 0: rounding
+            if raised:
+                self._changed()
+            if taken:
+                return waited
             time.sleep(wait)
             waited += wait
+
+    def blocked(self) -> None:
+        """The site refused a request as too many (HTTP 429/403): use fewer from now on."""
+        now = self.clock()
+        with self._lock:
+            if self.blocked_at is not None and now - self.blocked_at < BLOCK_COOLDOWN_S:
+                return  # the same block
+            self.blocks += 1
+            self.blocked_rate = self.per_minute
+            self.blocked_at = self.changed_at = now
+            self.rate = max(self.max_rate * MIN_SHARE, self.rate * SLOW_DOWN)
+        log.warning(
+            "%s blocked a request at %.1f requests/min: slowing down to %.1f/min (most %.0f/min)",
+            self.name or "site",
+            self.blocked_rate,
+            self.per_minute,
+            self.max_rate * 60,
+        )
+        self._changed()
+
+    def _maybe_raise(self) -> bool:
+        """Every RAISE_EVERY_S without a block, a step up (lock held)."""
+        if self.rate >= self.max_rate:
+            return False
+        now = self.clock()
+        if now - self.changed_at < RAISE_EVERY_S:
+            return False
+        ceiling = self.max_rate
+        if self.blocked_at is not None and self.blocked_rate and now - self.blocked_at < HOLD_S:
+            ceiling = min(ceiling, self.blocked_rate / 60.0 * HOLD_SHARE)
+        rate = min(ceiling, self.rate + self.max_rate * RAISE_STEP)
+        if rate <= self.rate:
+            return False  # holding just below the rate that was blocked
+        self.rate, self.changed_at = rate, now
+        log.info("%s: no block for %.0f min, %.1f requests/min now", self.name or "site", RAISE_EVERY_S / 60,
+                 self.per_minute)
+        return True
+
+    def _changed(self) -> None:
+        if self.on_change is not None:
+            try:
+                self.on_change(self)
+            except Exception:
+                log.exception("could not save the rate of %s", self.name)
+
+    # Saved across restarts, so that a redeploy does not start by running into the limit again.
+    def state(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "rate": self.per_minute,
+                "changed_at": self.changed_at,
+                "blocked_at": self.blocked_at,
+                "blocked_rate": self.blocked_rate,
+            }
+
+    def restore(self, state: dict[str, Any]) -> None:
+        with self._lock:
+            rate = float(state.get("rate") or 0) / 60.0
+            if rate <= 0:
+                return
+            self.rate = min(self.max_rate, max(self.max_rate * MIN_SHARE, rate))
+            self.changed_at = float(state.get("changed_at") or self.clock())
+            self.blocked_at = state.get("blocked_at")
+            self.blocked_rate = state.get("blocked_rate")
 
 
 _limiters: dict[str, RateLimiter] = {}
 _limiters_lock = threading.Lock()
 
 
-def set_host_limit(host: str, per_minute: float, burst: int) -> None:
+def set_host_limit(host: str, per_minute: float, burst: int) -> RateLimiter:
     """Limit the request rate to ``host`` across every HttpClient of this process."""
     with _limiters_lock:
-        _limiters[host] = RateLimiter(per_minute, burst)
+        _limiters[host] = limiter = RateLimiter(per_minute, burst, name=host)
+    return limiter
 
 
 def host_limiter(host: Optional[str]) -> Optional[RateLimiter]:
@@ -140,8 +241,12 @@ class HttpClient:
                 if response.status_code in ok_statuses:
                     return response
                 last_error = FetchError(
-                    f"{method} {_short(url)}: HTTP {response.status_code}{_reason(response)}", response.status_code
+                    f"{method} {_short(url)}: HTTP {response.status_code}{_reason(response)}",
+                    response.status_code,
+                    _seconds(response.headers.get("Retry-After")),
                 )
+                if response.status_code in BLOCKED and limiter is not None:
+                    limiter.blocked()
                 if response.status_code not in RETRY_STATUSES:
                     raise last_error
                 delay = self._delay(attempt, response.headers.get("Retry-After"))
@@ -185,6 +290,14 @@ class HttpClient:
 
 _TAGS_RE = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.IGNORECASE | re.DOTALL)
 _SPACES_RE = re.compile(r"\s+")
+
+
+def _seconds(value: Optional[str]) -> Optional[float]:
+    """A Retry-After header in seconds (the HTTP-date form is not used by these sites)."""
+    try:
+        return float(value) if value else None
+    except ValueError:
+        return None
 
 
 def _short(url: str, limit: int = 160) -> str:

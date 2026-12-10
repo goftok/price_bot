@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Callable, Iterable, Optional
 
 from price_bot.http import HttpClient
@@ -16,6 +17,23 @@ KnownIds = Callable[[Iterable[str]], set[str]]
 
 class SourceError(Exception):
     """The site answered, but not with something we understand."""
+
+
+@dataclass
+class ListingCheck:
+    """A listing's page, looked at again (the nightly check)."""
+
+    state: str  # store.ACTIVE, store.RESERVED or store.GONE
+    published_at: Optional[float] = None  # when it was published (2dehands) or created (AutoScout24)
+
+
+def iso_time(value: Optional[str]) -> Optional[float]:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 @dataclass
@@ -64,6 +82,9 @@ class Source(ABC):
     deep_every: int = 30  # every n-th poll is deep
     baseline_pages: int = 3
     audit_pages: int = 16
+    # The watcher's current share of the site's request budget (requests per minute; it drops when
+    # the site blocks), for sources that pace their slower reads by it.
+    poll_budget: Optional[Callable[[], Optional[float]]] = None
     monotonic_ids: bool = False  # ids grow with publication time (enables the baseline floor)
 
     def __init__(self, http: HttpClient):
@@ -77,6 +98,10 @@ class Source(ABC):
     def audit_queries(self, query: dict[str, Any], wide: bool = False) -> list[dict[str, Any]]:
         """Queries the audit crawls completely. ``wide``: cover a longer period if the site can."""
         return [dict(query)]
+
+    def check_listing(self, url: str) -> ListingCheck:
+        """Whether a listing is still online (its own page; one request)."""
+        raise NotImplementedError
 
     def collect_more(self, query: dict[str, Any], *, known: KnownIds) -> Optional[Scan]:
         """Slower reads that are due after ``collect`` (whatever ``collect`` found is queued first).

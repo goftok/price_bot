@@ -150,9 +150,11 @@ def audit_search(
     wide: bool = False,
     recheck_s: float = 0,
     wait: Callable[[float], Any] = time.sleep,
+    crawled: Optional[list[list[Listing]]] = None,
 ) -> list[AuditResult]:
     """``recheck_s``: if the watcher has not seen some listings yet, ``wait(recheck_s)`` and check
-    those again before reporting them (``wait`` returning true cancels the re-check)."""
+    those again before reporting them (``wait`` returning true cancels the re-check). ``crawled``:
+    the result lists, if already crawled (the nightly check reads them once for both)."""
     checked_at = time.time() if now is None else now
     results = [AuditResult(s.name) for s in search.subscriptions]
     state = store.get_search(search.key)
@@ -163,7 +165,8 @@ def audit_search(
 
     seen = store.seen_rows(search.key)
     floor = state.floor_id
-    crawled = crawl(source, source.audit_queries(search.query, wide=wide), source.audit_pages)
+    if crawled is None:
+        crawled = crawl(source, source.audit_queries(search.query, wide=wide), source.audit_pages)
 
     if source.monotonic_ids:
         # The whole result list, whatever order the site puts it in: every listing published

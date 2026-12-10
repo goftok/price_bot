@@ -75,7 +75,23 @@ CREATE TABLE IF NOT EXISTS kv (
     value TEXT NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS listing_checks (
+    source TEXT NOT NULL,
+    listing_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    published_at REAL,
+    checked_at REAL NOT NULL,
+    PRIMARY KEY (source, listing_id)
+);
 """
+# Columns added after the first release (existing databases get them at start).
+COLUMNS = [
+    ("deliveries", "details_json", "TEXT"),  # what the lookups found (Otomoto, seller), to rebuild the message
+    ("deliveries", "marked", "TEXT"),  # the listing state shown in the message (reserved, gone)
+]
+
+# listing_checks.state values (the nightly check)
+ACTIVE, RESERVED, GONE = "active", "reserved", "gone"
 
 # seen.outcome values
 BASELINE = "baseline"  # present when the bot (re)started: never sent
@@ -121,6 +137,10 @@ class Store:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.executescript(SCHEMA)
+            for table, column, kind in COLUMNS:
+                existing = {row[1] for row in self._conn.execute(f"PRAGMA table_info({table})")}
+                if column not in existing:
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     def close(self) -> None:
         with self._lock:
@@ -359,6 +379,43 @@ class Store:
         with self._tx() as c:
             c.execute("UPDATE deliveries SET next_attempt_at = 0 WHERE status = ?", (PENDING,))
 
+    def set_details(self, subscription: str, listing_id: str, details: dict) -> None:
+        with self._tx() as c:
+            c.execute(
+                "UPDATE deliveries SET details_json = ? WHERE subscription = ? AND listing_id = ?",
+                (json.dumps(details, ensure_ascii=False), subscription, listing_id),
+            )
+
+    def set_marked(self, delivery_id: int, marked: Optional[str]) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE deliveries SET marked = ? WHERE id = ?", (marked, delivery_id))
+
+    def sent_since(self, since: float) -> list[sqlite3.Row]:
+        """Deliveries sent since then, oldest first."""
+        return self._query("SELECT * FROM deliveries WHERE status = ? AND sent_at >= ? ORDER BY sent_at", (SENT, since))
+
+    def record_check(self, source: str, listing_id: str, state: str, published_at: Optional[float], at: float) -> None:
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO listing_checks (source, listing_id, state, published_at, checked_at) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(source, listing_id) DO UPDATE SET state = excluded.state, "
+                "checked_at = excluded.checked_at, "
+                "published_at = COALESCE(excluded.published_at, listing_checks.published_at)",
+                (source, listing_id, state, published_at, at),
+            )
+
+    def checks(self, source: str, listing_ids: Iterable[str]) -> dict[str, sqlite3.Row]:
+        ids = list(dict.fromkeys(listing_ids))
+        found: dict[str, sqlite3.Row] = {}
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            for row in self._query(
+                f"SELECT * FROM listing_checks WHERE source = ? AND listing_id IN ({marks})", [source, *chunk]
+            ):
+                found[row["listing_id"]] = row
+        return found
+
     def deliveries_for(self, subscription: str) -> dict[str, sqlite3.Row]:
         rows = self._query("SELECT * FROM deliveries WHERE subscription = ?", (subscription,))
         return {r["listing_id"]: r for r in rows}
@@ -416,3 +473,4 @@ class Store:
                 "DELETE FROM deliveries WHERE status != ? AND created_at < ?", (PENDING, now - deliveries_days * 86400)
             )
             c.execute("DELETE FROM audits WHERE ran_at < ?", (now - deliveries_days * 86400,))
+            c.execute("DELETE FROM listing_checks WHERE checked_at < ?", (now - deliveries_days * 86400,))

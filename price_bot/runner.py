@@ -13,8 +13,9 @@ from price_bot.audit import RECHECK_S, format_report, run_audit, watched_searche
 from price_bot.config import select
 from price_bot.delivery import Alerter, ChatSender
 from price_bot.enrich import Enricher
-from price_bot.http import HttpClient, set_host_limit
+from price_bot.http import HttpClient, RateLimiter, set_host_limit
 from price_bot.models import Filters, SearchConfig, Subscription, search_key
+from price_bot.nightly import Nightly, next_run, note_start, send_report
 from price_bot.settings import Settings
 from price_bot.sources import SOURCES
 from price_bot.store import PENDING, SENT, Store
@@ -66,11 +67,15 @@ class Bot:
         if settings.pln_per_eur and self.enricher.otomoto:
             self.enricher.otomoto._fixed_rate = settings.pln_per_eur
 
-        # Each site blocks an address above ~140 requests in 5 minutes: one limit per site for all
-        # requests together; the watchers poll as often as their share of it allows.
+        # One limit per site for all requests together; the watchers poll as often as their share of
+        # it allows. It is the most the bot uses: when a site blocks, the rate drops and stays below
+        # the address's limit (learned, kept across restarts).
+        self.limiters: dict[str, RateLimiter] = {}
         for source_name, host in SITE_HOSTS.items():
             if settings.rate_limit(source_name) > 0:
-                set_host_limit(host, settings.rate_limit(source_name), burst=4)
+                limiter = set_host_limit(host, settings.rate_limit(source_name), burst=4)
+                self._keep_rate(source_name, limiter)
+                self.limiters[source_name] = limiter
 
         pairs = self._check_chats(build_subscriptions(settings))
         self.subscriptions = {sub.name: sub for sub, _ in pairs}
@@ -112,7 +117,7 @@ class Bot:
                     subs,
                     self.store,
                     interval_s=settings.poll_interval(source_name),
-                    requests_per_min=settings.rate_limit(source_name) * POLL_SHARE / per_site[source_name],
+                    requests_per_min=self._budget(source_name, per_site[source_name]),
                     catchup_window_s=settings.catchup_window_min * 60,
                     alerter=self.alerter,
                 )
@@ -124,6 +129,37 @@ class Bot:
             for chat in chats
         ]
         self._threads: dict[str, tuple[threading.Thread, Callable[[threading.Event], None]]] = {}
+        self.started_at = time.time()
+        self.nightly = Nightly(
+            self.store,
+            self.subscriptions,
+            self.telegram,
+            sample=settings.nightly_sample,
+            rate_per_min=settings.nightly_rate,
+            watchers=self.watchers,
+            senders=self.senders,
+            limiters=self.limiters,
+            wait=self.stop.wait,
+            started_at=self.started_at,
+        )
+
+    def _keep_rate(self, source_name: str, limiter: RateLimiter) -> None:
+        """Start at the rate learned before the restart, and save it when it changes."""
+        key = f"rate:{source_name}"
+        saved = self.store.kv_get(key)
+        if saved:
+            limiter.restore(json.loads(saved))
+            if limiter.per_minute < limiter.max_rate * 60:
+                log.info("%s: %.1f requests/min, as learned before the restart (most %.0f)",
+                         source_name, limiter.per_minute, limiter.max_rate * 60)
+        limiter.on_change = lambda lim: self.store.kv_set(key, json.dumps(lim.state()))
+
+    def _budget(self, source_name: str, watchers: int) -> Callable[[], float]:
+        """A watcher's share of its site's current request rate."""
+        limiter = self.limiters.get(source_name)
+        if limiter is None:
+            return lambda: 0.0
+        return lambda: limiter.per_minute * POLL_SHARE / watchers
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -136,6 +172,9 @@ class Bot:
             self._spawn(f"send-{i}", sender.run)
         if self.settings.audit_interval_min > 0:
             self._spawn("audit", self._audit_loop)
+        note_start(self.store, self.started_at)
+        if self.settings.nightly_at:
+            self._spawn("nightly", self._nightly_loop)
         names = ", ".join(w.name for w in self.watchers)
         mode = " (DRY RUN: nothing is sent)" if self.settings.dry_run else ""
         log.info("price bot %s started%s: %s", __version__, mode, names)
@@ -210,8 +249,12 @@ class Bot:
             s = w.stats
             pages = sum(s.pages) / len(s.pages) if s.pages else 0
             age = f"{now - s.last_ok_at:.0f}s ago" if s.last_ok_at else "never"
+            limiter = self.limiters.get(w.source.name)
+            rate = f", site {limiter.per_minute:.1f}/{limiter.max_rate * 60:.0f} requests/min" if limiter else ""
+            if limiter and limiter.blocks:
+                rate += f" ({limiter.blocks} block(s) since start)"
             log.info(
-                "♥ %s: %d polls, %d errors, %d new, %d queued (%d found late), %.1f requests/poll, last ok %s",
+                "♥ %s: %d polls, %d errors, %d new, %d queued (%d found late), %.1f requests/poll%s, last ok %s",
                 w.name,
                 s.polls,
                 s.errors,
@@ -219,6 +262,7 @@ class Bot:
                 s.queued,
                 s.late,
                 pages,
+                rate,
                 age,
             )
         counts = self.store.delivery_counts(since=now - 86400)
@@ -226,6 +270,18 @@ class Bot:
             log.info(
                 "♥ %s (24h): %d sent, %d pending", name, counts.get((name, SENT), 0), counts.get((name, PENDING), 0)
             )
+
+    def _nightly_loop(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            assert self.settings.nightly_at
+            if stop.wait(max(0.0, next_run(self.settings.nightly_at) - time.time())):
+                return
+            try:
+                report = self.nightly.run()
+                send_report(self.telegram, self.alerter.admin_chat_id, report)
+            except Exception:
+                log.exception("nightly check failed")
+            stop.wait(60)  # not twice in the same minute
 
     def _audit_loop(self, stop: threading.Event) -> None:
         if stop.wait(FIRST_AUDIT_DELAY_S):

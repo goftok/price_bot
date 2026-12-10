@@ -29,6 +29,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.2.0] - 10-12.2026
+
+### Added
+- Night check (`NIGHTLY_AT`, 03:30 Brussels time; `off` disables it). Sent listings of the last
+  24 hours that are no longer online get "❌ NO LONGER ONLINE (sold or removed)" on top of their
+  message, reserved ones (2dehands) "⏸️ RESERVED"; the line comes off again if a listing is
+  available again. Neither site tells sold from removed: 2dehands answers HTTP 410 "Dit zoekertje
+  is helaas verlopen" for both, AutoScout24 404 or status "Inactive".
+- Night report to `ADMIN_CHAT_ID`, per site: listings sent; publication (2dehands) or creation
+  (AutoScout24) → in the chat as median, mean, 90th percentile and the share within 10/15/30/60 s;
+  found → in the chat; how many were found further down the list; completeness: every matching
+  listing online since yesterday against what was sent, in %, with a link to each one that was
+  lost and why; how many sent listings are gone or reserved. For the bot: restarts, polls and
+  requests per watcher, errors by kind, Telegram sent/failed/waiting.
+- `python -m price_bot.nightly` runs the check and the report now (`--no-edit`, `--no-send`).
+- `NIGHTLY_SAMPLE` (100): listing pages per site read for the publication times, which only the
+  listing's own page has. `NIGHTLY_RATE` (10/min): pace of the night check, within the site's
+  request budget.
+
+### Fixed
+- AutoScout24 answered HTTP 429 every 1-2 minutes on Railway, each time for 30-65 s (about half
+  the time blind; 37 failed polls in 20 minutes). It limits how often the same URL is asked for
+  (the 429s always hit the top-of-list request, never the whole-list reads), and on Railway more
+  strictly than where the budget was measured; after each block the bot came back at full rate.
+  The rate limit now adapts: a block (429, or 403 on 2dehands) slows that site down by 20%, it
+  rises again slowly without blocks, stays below the rate that was blocked for 6 hours, and is
+  kept across restarts. `RATE_LIMIT_*` is the most it uses. The whole AutoScout24 list is read
+  less often when the rate drops, so the top is still polled often. `Retry-After` is honoured.
+
+### Changed
+- The Otomoto/seller details added to a message are stored, so a later edit keeps them.
+- The heartbeat shows each site's current request rate and blocks since start.
+
 ## [6.1.0] - 09-12.2026
 
 Faster: a new listing reaches the chat seconds after it is found, and the sites' request limits

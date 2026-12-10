@@ -42,6 +42,7 @@ class Listing:
     seller_id: Optional[str] = None
     seller_name: Optional[str] = None
     promoted: bool = False
+    reserved: bool = False  # 2dehands: the seller marked it reserved ("gereserveerd")
     # Monotonic numeric id when the site has one (2dehands); used for ordering and the baseline floor.
     sort_key: Optional[int] = None
 
