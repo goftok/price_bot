@@ -41,21 +41,21 @@ SEARCHES: list[SearchConfig] = [
         source="autoscout24",
         chat_id_env="CHAT_ID4",
         query=AUTOSCOUT24_QUERY,
-        filters=Filters(max_price=12000),
+        filters=Filters(max_price=10000),
     ),
     SearchConfig(
         name="cars_autoscout24_2",
         source="autoscout24",
         chat_id_env="CHAT_ID5",
         query=AUTOSCOUT24_QUERY,
-        filters=Filters(min_price=12000, max_price=30000),
+        filters=Filters(min_price=10000, max_price=15000),
     ),
     SearchConfig(
         name="cars_2dehands_4",
         source="2dehands",
         chat_id_env="CHAT_ID4",
         query=TWODEHANDS_QUERY,
-        filters=Filters(max_price=12000),
+        filters=Filters(max_price=10000),
         distance_label=HERENT,
     ),
     SearchConfig(
@@ -63,7 +63,7 @@ SEARCHES: list[SearchConfig] = [
         source="2dehands",
         chat_id_env="CHAT_ID5",
         query=TWODEHANDS_QUERY,
-        filters=Filters(min_price=12000, max_price=30000),
+        filters=Filters(min_price=10000, max_price=15000),
         distance_label=HERENT,
     ),
 ]
