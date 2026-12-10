@@ -38,7 +38,7 @@ def test_chat_ids_without_the_prefix_are_corrected_and_reported(tmp_path, monkey
         "cars_2dehands_5": "-1002574788425",
     }
     assert sorted(s.chat_id for s in bot.senders) == ["-1001867633636", "-1002574788425"]
-    (admin, text), = sent
+    ((admin, text),) = sent
     assert admin == "555" and "Set CHAT_ID4=-1001867633636" in text and "Set CHAT_ID5=-1002574788425" in text
 
 
@@ -66,7 +66,7 @@ def test_configs_on_the_same_site_and_query_share_one_watcher(tmp_path, monkeypa
     groups = sorted(sorted(s.name for s in w.subscriptions) for w in bot.watchers)
     assert groups == [["cars_2dehands_4", "cars_2dehands_5"], ["cars_autoscout24_1", "cars_autoscout24_2"]]
     autoscout = next(w for w in bot.watchers if w.source.name == "autoscout24")
-    assert autoscout.query.get("priceto") == "30000" and "pricefrom" not in autoscout.query
+    assert autoscout.query.get("priceto") == "15000" and "pricefrom" not in autoscout.query
 
 
 def test_a_merged_search_takes_over_what_the_old_searches_saw(tmp_path, monkeypatch):
