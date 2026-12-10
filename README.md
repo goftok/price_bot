@@ -43,13 +43,19 @@ comparison against **otomoto.pl** (Poland).
   answers with lists missing (the listings stop early, or "0 results") and a moment later
   everything is back, so such an answer is asked again before the bot believes it.
 * **Rate limits.** 2dehands blocks an address (HTTP 403) above ~140 requests in 5 minutes.
-  AutoScout24 answered 429 after ~145 requests at one a second and then limited the address more
-  strictly for a while; 23 a minute ran for 13 hours without one. All requests to a site go
-  through one limiter (`RATE_LIMIT_2DEHANDS`, `RATE_LIMIT_AUTOSCOUT24`: 26 and 24 a minute by
-  default); 90% of it is for polling, the rest for the seller lookups and the audit. `SPEED=50`
-  halves all requests. If a site blocks the bot anyway (e.g. because other traffic shares the
-  outgoing address), the bot backs off, tries again at least once a minute and carries on where it
-  stopped: listings published during the block are sent when it ends.
+  AutoScout24 limits how often the same URL is asked for (HTTP 429): about 25 in a row, then
+  roughly 10-12 a minute; different URLs barely count. How strict it is differs between addresses
+  (on Railway it blocked at a rate that ran fine elsewhere). All requests to a site go through one
+  limiter; `RATE_LIMIT_2DEHANDS` and `RATE_LIMIT_AUTOSCOUT24` (26 and 24 a minute) are the most
+  it uses, 90% of it for polling, the rest for the seller lookups and the audit. **When a site
+  blocks, the bot slows down by itself**: that site's rate drops by 20%, rises again by 5% after
+  every 10 minutes without a block, but for 6 hours stays below the rate that was blocked. It
+  settles just under the address's limit instead of running into it every few minutes. The rate
+  it learned is kept across restarts, logged in the heartbeat (`site 17.3/24 requests/min`) and
+  shown in the night report. AutoScout24's whole-list read then also happens less often, so the
+  top of the list is still polled often. `SPEED=50` halves all requests. During a block the bot
+  tries again at least once a minute (or when the site says, `Retry-After`) and carries on where
+  it stopped: listings published during the block are sent when it ends.
 * **Self-check.** Every `AUDIT_INTERVAL_MIN` the bot crawls each search completely, independently
   of the watcher, and reports to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 154/154 delivered`, or
   lists every matching listing that didn't reach the chat. Listings that only the background sweep
@@ -80,7 +86,7 @@ poetry run python main.py
 | `DATA_DIR` | `data` | where the SQLite database lives; **must be persistent** (Railway volume) |
 | `DRY_RUN` | `0` | `1` = log messages instead of sending them |
 | `SPEED` | `100` | percent of the fastest polling; `50` = half the requests |
-| `RATE_LIMIT_2DEHANDS` | `26` | requests per minute to 2dehands, everything together (polls use 90%) |
+| `RATE_LIMIT_2DEHANDS` | `26` | most requests per minute to 2dehands, everything together (polls use 90%); lower by itself when the site blocks |
 | `RATE_LIMIT_AUTOSCOUT24` | `24` | the same for AutoScout24 |
 | `POLL_INTERVAL_2DEHANDS` | `1` | shortest time between polls in seconds (the budget usually decides) |
 | `POLL_INTERVAL_AUTOSCOUT24` | `1` | the same for AutoScout24 |

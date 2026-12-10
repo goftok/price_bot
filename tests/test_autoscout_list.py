@@ -4,6 +4,8 @@ tests run the real AutoScout24 source and Watcher against a simulated data endpo
 
 from urllib.parse import parse_qs, urlparse
 
+import pytest
+
 from tests.conftest import FakeHttp, FakeResponse
 from price_bot.audit import WatchedSearch, audit_search
 from price_bot.models import Filters, Subscription
@@ -153,6 +155,15 @@ def test_audit_checks_again_before_reporting_a_listing_as_missed(store):
 
 def test_the_whole_list_is_read_often(store):
     assert AutoScout24.full_read_every_s <= 30
+
+
+def test_the_whole_list_is_read_less_often_when_the_budget_drops():
+    source = AutoScout24(FakeHttp(Site(10)))
+    assert source._full_read_period(3) == 20.0  # no budget known
+    source.poll_budget = lambda: 21.6  # the default: 24 a minute, 90% for polling
+    assert source._full_read_period(3) == 20.0
+    source.poll_budget = lambda: 10.0  # after blocks: the 3 requests take at most 45% of it
+    assert source._full_read_period(3) == pytest.approx(40.0)
 
 
 def test_dozens_of_listings_that_went_online_during_a_downtime_are_sent(store):

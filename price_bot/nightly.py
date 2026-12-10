@@ -30,9 +30,17 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
-from price_bot.audit import CLI_RATE_PER_MIN, AuditResult, WatchedSearch, audit_search, crawl, watched_searches
+from price_bot.audit import (
+    CLI_RATE_PER_MIN,
+    RECHECK_S,
+    AuditResult,
+    WatchedSearch,
+    audit_search,
+    crawl,
+    watched_searches,
+)
 from price_bot.enrich import Enrichment
-from price_bot.http import FetchError, HttpClient, set_host_limit
+from price_bot.http import FetchError, HttpClient, RateLimiter, set_host_limit
 from price_bot.messages import build_message
 from price_bot.models import Listing, Subscription
 from price_bot.sources import SOURCES
@@ -119,9 +127,11 @@ class Nightly:
         rate_per_min: float = 10.0,
         watchers: list = (),  # type: ignore[assignment]
         senders: list = (),  # type: ignore[assignment]
+        limiters: Optional[dict[str, RateLimiter]] = None,
         started_at: Optional[float] = None,
         sources: Optional[Callable[[str], Source]] = None,
         sleep: Callable[[float], Any] = time.sleep,
+        wait: Optional[Callable[[float], Any]] = None,
     ):
         self.store = store
         self.subscriptions = subscriptions
@@ -130,13 +140,15 @@ class Nightly:
         self.rate_per_min = rate_per_min
         self.watchers = list(watchers)
         self.senders = list(senders)
+        self.limiters = limiters or {}
         self.started_at = started_at
         # Low priority: in the bot it only uses what the watchers leave of the site's budget.
         self.sources = sources or (
             lambda name: SOURCES[name](HttpClient(min_interval=60 / rate_per_min, retries=2, background=True))
         )
         self.sleep = sleep
-        self._last: dict[str, dict] = {}  # watcher stats at the last report
+        self.wait = wait or sleep  # before re-checking listings the bot has not seen yet; true: stop
+        self._last: dict[str, dict] = {}  # watcher stats (and site blocks) at the last report
         self._last_at: Optional[float] = None
 
     # ----------------------------------------------------------------- the night
@@ -164,7 +176,11 @@ class Nightly:
         online = {item.id for listings in crawled for item in listings}
         reserved = {item.id for listings in crawled for item in listings if item.reserved}  # 2dehands says so
         night.crawled = len(online)
-        night.audit = audit_search(self.store, search, source, now, wide=True, crawled=crawled)
+        # A listing the bot has not seen yet may be on its way (it just went online): look again
+        # 5 minutes later (in the database, no requests) before calling it lost.
+        night.audit = audit_search(
+            self.store, search, source, now, wide=True, crawled=crawled, recheck_s=RECHECK_S, wait=self.wait
+        )
 
         names = {s.name for s in search.subscriptions}
         rows = [r for r in self.store.sent_since(since) if r["subscription"] in names]
@@ -333,6 +349,15 @@ class Nightly:
             per_poll = f", {requests / polls:.1f} requests each" if polls else ""
             errors = ", ".join(f"{k} ×{v}" for k, v in kinds.most_common()) or "none"
             out.append(f"• {watcher.name}: {polls} polls{every}{per_poll}; errors: {errors}")
+        for site, limiter in self.limiters.items():
+            blocks = limiter.blocks - self._last.get(f"blocks:{site}", {}).get("blocks", 0)
+            line = (f"• {SITE_NAMES.get(site, site)} requests: {limiter.per_minute:.1f} a minute "
+                    f"(most {limiter.max_rate * 60:.0f})")
+            if blocks:
+                line += f", the site blocked {blocks}× (each time 20% slower)"
+            elif limiter.per_minute < limiter.max_rate * 60:
+                line += ", slowed down earlier because the site blocked"
+            out.append(line)
         counts = self.store.delivery_counts(since=now - LOOKBACK_S)
         sent = sum(v for (_, s), v in counts.items() if s == SENT)
         failed = sum(v for (_, s), v in counts.items() if s == FAILED)
@@ -347,6 +372,7 @@ class Nightly:
             w.key: {"polls": w.stats.polls, "requests": w.stats.requests, "error_kinds": dict(w.stats.error_kinds)}
             for w in self.watchers
         }
+        self._last.update({f"blocks:{site}": {"blocks": lim.blocks} for site, lim in self.limiters.items()})
         self._last_at = now
 
 

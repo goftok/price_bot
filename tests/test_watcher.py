@@ -232,3 +232,12 @@ def test_polls_as_often_as_the_request_budget_allows(store):
     assert watcher.next_delay(5) == 10.5  # averaged: (2 + 5) / 2 requests
     assert make_watcher(store, source, interval_s=4.0).next_delay(9) == 4.0  # no budget: the interval
     assert make_watcher(store, source, interval_s=4.0, requests_per_min=60).next_delay(1) == 4.0
+
+
+def test_the_poll_pace_follows_the_site_s_current_rate(store):
+    budget = [20.0]  # the site blocked: the rate drops, the watcher polls less often
+    watcher = make_watcher(store, ScriptedSource([]), interval_s=1.0, requests_per_min=lambda: budget[0])
+    assert watcher.next_delay(1) == pytest.approx(3.0)
+    budget[0] = 10.0
+    assert watcher.next_delay(1) == pytest.approx(6.0)
+    assert watcher.source.poll_budget() == 10.0  # the source paces its slower reads by it too

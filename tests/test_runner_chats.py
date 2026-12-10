@@ -87,3 +87,18 @@ def test_a_merged_search_takes_over_what_the_old_searches_saw(tmp_path, monkeypa
     assert bot.store.seen_ids(autoscout.key, ["a", "b", "c"]) == {"a", "b"}
     watched = {s.key for s in watched_searches(bot.store, bot.subscriptions)}
     assert "autoscout24:old1" not in watched and autoscout.key in watched
+
+
+def test_the_learned_request_rate_survives_a_restart(store):
+    from types import SimpleNamespace
+
+    from price_bot.http import RateLimiter
+
+    bot = SimpleNamespace(store=store)
+    first = RateLimiter(per_minute=24, burst=4, name="www.autoscout24.com")
+    Bot._keep_rate(bot, "autoscout24", first)
+    first.blocked()  # 24 -> 19.2, saved
+    after_restart = RateLimiter(per_minute=24, burst=4)
+    Bot._keep_rate(bot, "autoscout24", after_restart)
+    assert after_restart.per_minute == first.per_minute < 24
+    assert after_restart.blocked_rate == 24

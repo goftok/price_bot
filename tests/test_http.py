@@ -88,3 +88,89 @@ def test_reset_session_drops_cookies_and_connections():
     assert closed == [True]
     assert not client.session.cookies
     assert all(client.session.headers[k] == v for k, v in DEFAULT_HEADERS.items())
+
+
+# ------------------------------------------------------------------ the rate adapts to blocks
+
+
+class WallClock:
+    def __init__(self):
+        self.now = 1_800_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_block_slows_the_site_down_once_per_block():
+    wall = WallClock()
+    limiter = RateLimiter(per_minute=20, burst=4, name="site", clock=wall)
+    limiter.blocked()
+    assert limiter.per_minute == pytest.approx(16)
+    wall.now += 30
+    limiter.blocked()  # the same block: its next failed request
+    assert limiter.per_minute == pytest.approx(16) and limiter.blocks == 1
+    wall.now += 61
+    limiter.blocked()
+    assert limiter.per_minute == pytest.approx(12.8) and limiter.blocks == 2
+
+
+def test_the_rate_never_drops_below_a_quarter():
+    wall = WallClock()
+    limiter = RateLimiter(per_minute=20, burst=4, clock=wall)
+    for _ in range(20):
+        limiter.blocked()
+        wall.now += 61
+    assert limiter.per_minute == pytest.approx(5)
+
+
+def test_without_blocks_the_rate_rises_but_stays_below_the_blocked_rate_for_hours(clock):
+    wall = WallClock()
+    limiter = RateLimiter(per_minute=20, burst=4, clock=wall)
+    limiter.blocked()  # at 20/min -> 16
+    rates = []
+    for _ in range(12):  # two hours without a block
+        wall.now += 601
+        limiter.acquire()
+        rates.append(round(limiter.per_minute, 2))
+    assert rates[:3] == [17, 18, 19] and max(rates) == 19  # 95% of the 20 that was blocked
+    wall.now += 6 * 3600
+    limiter.acquire()
+    assert limiter.per_minute == pytest.approx(20)  # hours later it tries the full rate again
+    wall.now += 601
+    limiter.acquire()
+    assert limiter.per_minute == pytest.approx(20)  # never above the configured rate
+
+
+def test_the_learned_rate_is_saved_and_restored():
+    wall = WallClock()
+    saved = []
+    limiter = RateLimiter(per_minute=24, burst=4, clock=wall)
+    limiter.on_change = lambda lim: saved.append(lim.state())
+    limiter.blocked()
+    assert saved[-1]["rate"] == pytest.approx(19.2) and saved[-1]["blocked_rate"] == pytest.approx(24)
+
+    again = RateLimiter(per_minute=24, burst=4, clock=wall)
+    again.restore(saved[-1])
+    assert again.per_minute == pytest.approx(19.2) and again.blocked_rate == pytest.approx(24)
+    lower = RateLimiter(per_minute=12, burst=4, clock=wall)  # RATE_LIMIT lowered meanwhile
+    lower.restore(saved[-1])
+    assert lower.per_minute == pytest.approx(12)
+
+
+def test_a_429_or_403_slows_the_host_down_and_retry_after_is_kept(clock):
+    limiter = http_module.set_host_limit("blocking.test", 30, burst=4)
+    client = HttpClient(retries=2)
+    calls = []
+
+    def request(method, url, **_kw):
+        calls.append(url)
+        response = FakeResponse(429)
+        response.headers["Retry-After"] = "30"
+        return response
+
+    client.session.request = request
+    with pytest.raises(FetchError) as info:
+        client.get("https://blocking.test/lst")
+    assert len(calls) == 1 and info.value.status == 429 and info.value.retry_after == 30
+    assert limiter.per_minute == pytest.approx(24) and limiter.blocks == 1
+    http_module._limiters.pop("blocking.test")

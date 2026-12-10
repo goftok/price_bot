@@ -82,6 +82,9 @@ class Source(ABC):
     deep_every: int = 30  # every n-th poll is deep
     baseline_pages: int = 3
     audit_pages: int = 16
+    # The watcher's current share of the site's request budget (requests per minute; it drops when
+    # the site blocks), for sources that pace their slower reads by it.
+    poll_budget: Optional[Callable[[], Optional[float]]] = None
     monotonic_ids: bool = False  # ids grow with publication time (enables the baseline floor)
 
     def __init__(self, http: HttpClient):

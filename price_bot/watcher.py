@@ -19,11 +19,11 @@ from __future__ import annotations
 
 import logging
 import random
-from collections import Counter
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional, Union
 
 from price_bot.http import FetchError
 from price_bot.models import Listing, Subscription
@@ -76,7 +76,7 @@ class Watcher:
         deep_every: Optional[int] = None,
         catchup_window_s: float = 3 * 3600,
         alerter=None,
-        requests_per_min: Optional[float] = None,
+        requests_per_min: Union[None, float, Callable[[], float]] = None,
     ):
         self.key = key
         self.source = source
@@ -86,7 +86,10 @@ class Watcher:
         self.interval_s = interval_s
         self.deep_every = max(1, deep_every or source.deep_every)
         self.catchup_window_s = catchup_window_s
-        self.requests_per_min = requests_per_min  # this watcher's share of the site's request budget
+        # This watcher's share of the site's request budget; a function when the budget adapts (it
+        # drops when the site blocks). The source paces its slower reads by it too.
+        self._budget = requests_per_min if callable(requests_per_min) else (lambda: requests_per_min)
+        source.poll_budget = self.requests_per_min
         self._spent: list[int] = []  # requests of the last polls
         self._clock: Optional[float] = None
         self.alerter = alerter
@@ -96,7 +99,7 @@ class Watcher:
     # ---------------------------------------------------------------------- loop
 
     def run(self, stop: threading.Event) -> None:
-        budget = f", {self.requests_per_min:.0f} requests/min" if self.requests_per_min else ""
+        budget = f", {self.requests_per_min():.0f} requests/min" if self.requests_per_min() else ""
         log.info("watching %s (%s%s)", self.name, self.key, budget)
         while not stop.is_set():
             started = time.monotonic()
@@ -108,6 +111,9 @@ class Watcher:
                 # Back off quickly (rate limits count blocked requests too), but not for long.
                 backoff = max(self.interval_s, 2.0) * 2 ** min(self.stats.consecutive_errors, 6)
                 delay = min(backoff, MAX_ERROR_DELAY_S)
+                retry_after = getattr(exc, "retry_after", None)  # the site said how long
+                if retry_after:
+                    delay = max(delay, min(retry_after, 5 * MAX_ERROR_DELAY_S))
             else:
                 self._on_success(result)
                 sent_after = self._requests_sent()
@@ -121,9 +127,13 @@ class Watcher:
         over the last polls, so an occasional bigger poll does not stall the next one)."""
         self._spent = (self._spent + [spent])[-20:]
         self.stats.requests += spent
-        if not self.requests_per_min:
+        budget = self.requests_per_min()
+        if not budget:
             return self.interval_s
-        return max(self.interval_s, sum(self._spent) / len(self._spent) * 60 / self.requests_per_min)
+        return max(self.interval_s, sum(self._spent) / len(self._spent) * 60 / budget)
+
+    def requests_per_min(self) -> Optional[float]:
+        return self._budget()
 
     def _requests_sent(self) -> Optional[int]:
         count = getattr(getattr(self.source, "http", None), "requests", None)

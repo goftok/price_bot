@@ -171,7 +171,10 @@ def test_the_report_has_the_completeness_check(store):
     site, telegram, nightly = setup_night(store, ids=("m1", "m2", "m3"))
     # m9 matches and sits between listings the bot did see, so it was missed (a newer one could still be on its way)
     site.listings = [make_listing("m3", 3), make_listing("m2", 2), make_listing("m9", 2), make_listing("m1", 1)]
+    waited = []
+    nightly.wait = waited.append  # it looks again 5 minutes later before calling it lost
     report = nightly.run(now=NOW)
+    assert waited == [300]
     assert "❌ cheap: 3/4 of the matching listings online since yesterday delivered (75.0%, 1 not delivered)" in report
     assert "never seen by the bot: €5000 Car m9" in report
 

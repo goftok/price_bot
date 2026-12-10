@@ -42,6 +42,9 @@ SEARCH_PAGE_URL = BASE_URL + "/lst"
 DATA_URL = BASE_URL + "/_next/data/{build_id}/lst.json"
 PAGE_SIZE = 20
 AUDIT_PAGE_SIZE = 400  # page size when reading the whole list (baseline, full reads, audit)
+# Reading the whole list takes at most this share of the watcher's request budget (at the default
+# budget it is read every 20 s; when the budget drops, less often, and the top is still polled often).
+FULL_READ_SHARE = 0.45
 # More listings than this (and over 10% of the list) showing up at once further down the list means
 # the site changed something (a filter ignored, another order), not that they were all just
 # published. After hours of downtime a few dozen can be real (listings approved meanwhile).
@@ -241,9 +244,11 @@ class AutoScout24(Source):
         """The whole list, every ``full_read_every_s``: listings that went online further down."""
         if time.monotonic() < self._next_full_read:
             return None
-        self._next_full_read = time.monotonic() + self.full_read_every_s
         scan = Scan()
-        self._read_all(query, scan)
+        try:
+            self._read_all(query, scan)
+        finally:
+            self._next_full_read = time.monotonic() + self._full_read_period(max(scan.pages, 1))
         ids = [item.id for item in scan.listings]
         new = set(ids) - known(ids)
         scan.swept.update(new)
@@ -254,6 +259,14 @@ class AutoScout24(Source):
             )
             scan.stale.update(new)
         return scan
+
+    def _full_read_period(self, pages: int) -> float:
+        """Every ``full_read_every_s``, but with at most FULL_READ_SHARE of the request budget: when the
+        budget drops (the site blocked), the top of the list keeps being polled often."""
+        budget = self.poll_budget() if self.poll_budget else None
+        if not budget:
+            return self.full_read_every_s
+        return max(self.full_read_every_s, pages * 60 / (budget * FULL_READ_SHARE))
 
     def _read_all(self, query: dict[str, Any], scan: Scan) -> None:
         for page_no in range(self.audit_pages):
