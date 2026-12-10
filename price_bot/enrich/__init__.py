@@ -6,7 +6,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Callable, Optional
 
 from price_bot.enrich.otomoto import Estimate, Otomoto
@@ -21,6 +21,18 @@ log = logging.getLogger(__name__)
 class Enrichment:
     otomoto: Optional[Estimate] = None
     seller: Optional[SellerInfo] = None
+
+    def to_dict(self) -> dict:
+        return {"otomoto": asdict(self.otomoto) if self.otomoto else None,
+                "seller": asdict(self.seller) if self.seller else None}
+
+    @classmethod
+    def from_dict(cls, data: Optional[dict]) -> "Enrichment":
+        data = data or {}
+        return cls(
+            otomoto=Estimate(**data["otomoto"]) if data.get("otomoto") else None,
+            seller=SellerInfo(**data["seller"]) if data.get("seller") else None,
+        )
 
 
 class Enricher:

@@ -21,6 +21,14 @@ def test_twodehands_build_url_pages_by_30():
     assert qs["limit"] == ["30"] and qs["offset"] == ["60"]
 
 
+def test_twodehands_parse_reserved():
+    page = load_fixture("twodehands_page.json")
+    raw = dict(page["listings"][0])
+    assert twodehands.parse_listing(raw, {}).reserved is False
+    raw["reserved"] = True  # the seller marked it "gereserveerd"; it stays in the results
+    assert twodehands.parse_listing(raw, {}).reserved is True
+
+
 def test_twodehands_parse_listing_fields():
     page = load_fixture("twodehands_page.json")
     cats = {c["id"]: c for c in page["searchCategoryOptions"]}

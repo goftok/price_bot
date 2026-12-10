@@ -155,7 +155,7 @@ class ChatSender:
             chat = self.target_chat_id
 
             def then(found: Enrichment) -> None:
-                self.add_details(chat, message_id, listing, label, message, found)
+                self.add_details(chat, message_id, listing, label, message, found, delivery.subscription)
 
             self.enricher.enrich_later(listing, then)
         return self.min_interval_s
@@ -168,11 +168,15 @@ class ChatSender:
         label: Optional[tuple[str, tuple[float, float]]],
         sent: OutgoingMessage,
         enrichment: Enrichment,
+        subscription: Optional[str] = None,
     ) -> None:
-        """Edit a sent listing to add what the lookups found (nothing to add: no edit)."""
+        """Edit a sent listing to add what the lookups found (nothing to add: no edit). What they
+        found is kept, so the message can be rebuilt later (the nightly check)."""
         full = build_message(listing, enrichment, label)
         if (full.html, full.buttons) == (sent.html, sent.buttons):
             return
+        if subscription:
+            self.store.set_details(subscription, listing.id, enrichment.to_dict())
         for _ in range(3):
             try:
                 self.telegram.edit_listing(chat_id, message_id, full)

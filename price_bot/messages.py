@@ -47,10 +47,13 @@ def build_message(
     listing: Listing,
     enrichment: Optional[Enrichment] = None,
     distance_label: Optional[tuple[str, tuple[float, float]]] = None,
+    status: Optional[str] = None,
 ) -> OutgoingMessage:
+    """``status``: a line on top, e.g. that the listing is no longer online (the nightly check)."""
     enrichment = enrichment or Enrichment()
     estimate = enrichment.otomoto
-    lines: list[tuple[str, bool]] = [(listing.title, True), (_price_line(listing), False)]
+    lines: list[tuple[str, bool]] = [(status, True)] if status else []
+    lines += [(listing.title, True), (_price_line(listing), False)]
 
     if estimate:
         lines.append((f"🇵🇱 €{estimate.low_eur}-{estimate.high_eur}", False))
@@ -99,8 +102,9 @@ def build_message(
     # A very long title could still overflow: trim it last.
     plain_len = tg_len("\n".join(text for text, _ in lines))
     if plain_len > CAPTION_LIMIT:
-        title = lines[0][0]
-        lines[0] = (truncate(title, max(20, tg_len(title) - (plain_len - CAPTION_LIMIT))), True)
+        at = 1 if status else 0
+        title = lines[at][0]
+        lines[at] = (truncate(title, max(20, tg_len(title) - (plain_len - CAPTION_LIMIT))), True)
 
     html = "\n".join(f"<b>{escape(text)}</b>" if bold else escape(text) for text, bold in lines)
     plain = "\n".join(text for text, _ in lines)

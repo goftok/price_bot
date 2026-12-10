@@ -15,6 +15,7 @@ from price_bot.delivery import Alerter, ChatSender
 from price_bot.enrich import Enricher
 from price_bot.http import HttpClient, set_host_limit
 from price_bot.models import Filters, SearchConfig, Subscription, search_key
+from price_bot.nightly import Nightly, next_run, note_start, send_report
 from price_bot.settings import Settings
 from price_bot.sources import SOURCES
 from price_bot.store import PENDING, SENT, Store
@@ -124,6 +125,17 @@ class Bot:
             for chat in chats
         ]
         self._threads: dict[str, tuple[threading.Thread, Callable[[threading.Event], None]]] = {}
+        self.started_at = time.time()
+        self.nightly = Nightly(
+            self.store,
+            self.subscriptions,
+            self.telegram,
+            sample=settings.nightly_sample,
+            rate_per_min=settings.nightly_rate,
+            watchers=self.watchers,
+            senders=self.senders,
+            started_at=self.started_at,
+        )
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -136,6 +148,9 @@ class Bot:
             self._spawn(f"send-{i}", sender.run)
         if self.settings.audit_interval_min > 0:
             self._spawn("audit", self._audit_loop)
+        note_start(self.store, self.started_at)
+        if self.settings.nightly_at:
+            self._spawn("nightly", self._nightly_loop)
         names = ", ".join(w.name for w in self.watchers)
         mode = " (DRY RUN: nothing is sent)" if self.settings.dry_run else ""
         log.info("price bot %s started%s: %s", __version__, mode, names)
@@ -226,6 +241,18 @@ class Bot:
             log.info(
                 "♥ %s (24h): %d sent, %d pending", name, counts.get((name, SENT), 0), counts.get((name, PENDING), 0)
             )
+
+    def _nightly_loop(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            assert self.settings.nightly_at
+            if stop.wait(max(0.0, next_run(self.settings.nightly_at) - time.time())):
+                return
+            try:
+                report = self.nightly.run()
+                send_report(self.telegram, self.alerter.admin_chat_id, report)
+            except Exception:
+                log.exception("nightly check failed")
+            stop.wait(60)  # not twice in the same minute
 
     def _audit_loop(self, stop: threading.Event) -> None:
         if stop.wait(FIRST_AUDIT_DELAY_S):

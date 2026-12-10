@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import random
+from collections import Counter
 import threading
 import time
 from dataclasses import dataclass, field
@@ -54,6 +55,8 @@ class WatcherStats:
     new: int = 0
     queued: int = 0
     late: int = 0
+    requests: int = 0
+    error_kinds: Counter = field(default_factory=Counter)  # "HTTP 403", "SourceError", ...
     consecutive_errors: int = 0
     last_error: Optional[str] = None
     last_ok_at: Optional[float] = None
@@ -117,6 +120,7 @@ class Watcher:
         """Time from the start of one poll to the next: as often as the request budget allows (averaged
         over the last polls, so an occasional bigger poll does not stall the next one)."""
         self._spent = (self._spent + [spent])[-20:]
+        self.stats.requests += spent
         if not self.requests_per_min:
             return self.interval_s
         return max(self.interval_s, sum(self._spent) / len(self._spent) * 60 / self.requests_per_min)
@@ -150,6 +154,8 @@ class Watcher:
 
     def _on_error(self, exc: Exception) -> None:
         self.stats.errors += 1
+        status = getattr(exc, "status", None)
+        self.stats.error_kinds[f"HTTP {status}" if status else type(exc).__name__] += 1
         self.stats.consecutive_errors += 1
         self.stats.first_error_at = self.stats.first_error_at or time.time()
         self.stats.last_error = f"{type(exc).__name__}: {exc}"

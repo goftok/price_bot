@@ -42,6 +42,7 @@ How we find every new listing (``TwoDehands.collect``):
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -52,7 +53,8 @@ from urllib.parse import urlencode
 from price_bot import heuristics
 from price_bot.http import FetchError
 from price_bot.models import Listing
-from price_bot.sources.base import KnownIds, Page, Scan, Source, SourceError
+from price_bot.sources.base import KnownIds, ListingCheck, Page, Scan, Source, SourceError, iso_time
+from price_bot.store import ACTIVE, GONE, RESERVED
 from price_bot.textutil import slugify, to_int
 
 log = logging.getLogger(__name__)
@@ -161,6 +163,7 @@ def parse_listing(raw: dict, categories: Optional[dict[int, dict]] = None) -> Li
         model=attrs.get("model"),
         description=description or None,
         promoted=(raw.get("priorityProduct") or "NONE") != "NONE",
+        reserved=bool(raw.get("reserved")),
         sort_key=int(numeric) if numeric.isdigit() else None,
     )
 
@@ -351,6 +354,17 @@ class TwoDehands(Source):
 
     def audit_queries(self, query: dict[str, Any], wide: bool = False) -> list[dict[str, Any]]:
         return [widen_date_filter(query) if wide else dict(query)]
+
+    def check_listing(self, url: str) -> ListingCheck:
+        """A removed listing (sold, deleted or expired: 2dehands does not tell which) answers 410 with
+        "Dit zoekertje is helaas verlopen". An online one has its publication time ("since") and
+        whether the seller marked it reserved ("isReserved") in the page."""
+        response = self.http.get(url, ok_statuses=(200, 404, 410))
+        if response.status_code != 200:
+            return ListingCheck(GONE)
+        since = re.search(r'"since"\s*:\s*"([^"]+)"', response.text)
+        reserved = re.search(r'"isReserved"\s*:\s*true', response.text)
+        return ListingCheck(RESERVED if reserved else ACTIVE, iso_time(since.group(1) if since else None))
 
     # ------------------------------------------------------------------ requests
 

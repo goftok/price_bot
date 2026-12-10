@@ -29,6 +29,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.2.0] - 10-12.2026
+
+### Added
+- Night check (`NIGHTLY_AT`, 03:30 Brussels time; `off` disables it). Sent listings of the last
+  24 hours that are no longer online get "❌ NO LONGER ONLINE (sold or removed)" on top of their
+  message, reserved ones (2dehands) "⏸️ RESERVED"; the line comes off again if a listing is
+  available again. Neither site tells sold from removed: 2dehands answers HTTP 410 "Dit zoekertje
+  is helaas verlopen" for both, AutoScout24 404 or status "Inactive".
+- Night report to `ADMIN_CHAT_ID`, per site: listings sent; publication (2dehands) or creation
+  (AutoScout24) → in the chat as median, mean, 90th percentile and the share within 10/15/30/60 s;
+  found → in the chat; how many were found further down the list; completeness: every matching
+  listing online since yesterday against what was sent, in %, with a link to each one that was
+  lost and why; how many sent listings are gone or reserved. For the bot: restarts, polls and
+  requests per watcher, errors by kind, Telegram sent/failed/waiting.
+- `python -m price_bot.nightly` runs the check and the report now (`--no-edit`, `--no-send`).
+- `NIGHTLY_SAMPLE` (100): listing pages per site read for the publication times, which only the
+  listing's own page has. `NIGHTLY_RATE` (10/min): pace of the night check, within the site's
+  request budget.
+
+### Changed
+- The Otomoto/seller details added to a message are stored, so a later edit keeps them.
+
 ## [6.1.0] - 09-12.2026
 
 Faster: a new listing reaches the chat seconds after it is found, and the sites' request limits

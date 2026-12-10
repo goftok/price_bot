@@ -31,7 +31,8 @@ from urllib.parse import urlencode
 
 from price_bot.http import FetchError
 from price_bot.models import Filters, Listing
-from price_bot.sources.base import KnownIds, Page, Scan, Source, SourceError
+from price_bot.sources.base import KnownIds, ListingCheck, Page, Scan, Source, SourceError, iso_time
+from price_bot.store import ACTIVE, GONE
 from price_bot.textutil import slugify, to_int
 
 log = logging.getLogger(__name__)
@@ -215,6 +216,17 @@ class AutoScout24(Source):
             if not isinstance(props.get("listings"), list):
                 raise SourceError("autoscout24: HTML page returned no listings") from exc
             return props
+
+    def check_listing(self, url: str) -> ListingCheck:
+        """A removed listing answers 404 or 410, or its page says "status": "Inactive". The page also
+        has the time the listing was created (it can go online later, after review)."""
+        response = self.http.get(url, ok_statuses=(200, 404, 410))
+        if response.status_code != 200:
+            return ListingCheck(GONE)
+        status = re.search(r'"status"\s*:\s*"(Active|Inactive)"', response.text)
+        created = re.search(r'"createdTimestampWithOffset"\s*:\s*"([^"]+)"', response.text)
+        state = GONE if status and status.group(1) == "Inactive" else ACTIVE
+        return ListingCheck(state, iso_time(created.group(1) if created else None))
 
     def baseline(self, query: dict[str, Any]) -> Scan:
         scan = Scan()
