@@ -25,13 +25,19 @@ DEFAULT_HEADERS = {
 # Not 429: "too many requests" is not retried at once; the caller backs off.
 RETRY_STATUSES = {500, 502, 503, 504}
 BACKGROUND_RESERVE = 2  # tokens a background client leaves for the watchers
-# A site that answers 429 (AutoScout24) or 403 (2dehands' "Request blocked") gets fewer requests:
+# A site that blocks (429 from AutoScout24, 403 "Request blocked" from 2dehands) gets fewer requests.
+# A lone refusal is not enough: some addresses get an isolated 403 from 2dehands now and then at
+# any rate (the next request is fine), while a real block persists. So the rate drops when:
 BLOCKED = {403, 429}
-SLOW_DOWN = 0.8  # the rate drops by 20% ...
+REPEAT_S = {
+    403: 60,  # 2dehands: the block persists (the next request within a minute is refused too)
+    429: 15 * 60,  # AutoScout24 says "too many requests": persists, or comes again within 15 minutes
+}
+SLOW_DOWN = 0.8  # then the rate drops by 20% ...
 BLOCK_COOLDOWN_S = 60  # ... once per block (the failed requests of one block count once)
 RAISE_EVERY_S = 600  # without a block it rises again every 10 minutes ...
 RAISE_STEP = 0.05  # ... by 5% of the configured rate,
-HOLD_S = 6 * 3600  # but for 6 hours stays below the rate that was blocked:
+HOLD_S = 2 * 3600  # but for 2 hours stays below the rate that was blocked:
 HOLD_SHARE = 0.95  # at most 95% of it
 MIN_SHARE = 0.25  # never below a quarter of the configured rate
 
@@ -69,7 +75,9 @@ class RateLimiter:
         self.changed_at = clock()
         self.blocked_at: Optional[float] = None
         self.blocked_rate: Optional[float] = None  # requests per minute when it was last blocked
-        self.blocks = 0  # since start
+        self.blocks = 0  # since start: the times it slowed down
+        self.refusals = 0  # since start: refused requests (a block can be several)
+        self._refused_at: Optional[float] = None
         self.on_change: Optional[Callable[["RateLimiter"], None]] = None
         self._lock = threading.Lock()
 
@@ -100,19 +108,33 @@ class RateLimiter:
             time.sleep(wait)
             waited += wait
 
-    def blocked(self) -> None:
-        """The site refused a request as too many (HTTP 429/403): use fewer from now on."""
+    def blocked(self, status: int = 429) -> None:
+        """The site refused a request as too many (HTTP 429/403): if it persists or comes again
+        (``REPEAT_S``), use fewer from now on."""
         now = self.clock()
         with self._lock:
-            if self.blocked_at is not None and now - self.blocked_at < BLOCK_COOLDOWN_S:
-                return  # the same block
-            self.blocks += 1
-            self.blocked_rate = self.per_minute
-            self.blocked_at = self.changed_at = now
-            self.rate = max(self.max_rate * MIN_SHARE, self.rate * SLOW_DOWN)
+            self.refusals += 1
+            previous, self._refused_at = self._refused_at, now
+            lone = previous is None or now - previous > REPEAT_S.get(status, 60)
+            if not lone and self.blocked_at is not None and now - self.blocked_at < BLOCK_COOLDOWN_S:
+                return  # the same block: slowed down already
+            if not lone:
+                self.blocks += 1
+                self.blocked_rate = self.per_minute
+                self.blocked_at = self.changed_at = now
+                self.rate = max(self.max_rate * MIN_SHARE, self.rate * SLOW_DOWN)
+        if lone:
+            log.info(
+                "%s refused a request (HTTP %d) at %.1f requests/min; slowing down if it persists or repeats",
+                self.name or "site",
+                status,
+                self.per_minute,
+            )
+            return
         log.warning(
-            "%s blocked a request at %.1f requests/min: slowing down to %.1f/min (most %.0f/min)",
+            "%s blocked requests (HTTP %d) at %.1f requests/min: slowing down to %.1f/min (most %.0f/min)",
             self.name or "site",
+            status,
             self.blocked_rate,
             self.per_minute,
             self.max_rate * 60,
@@ -246,7 +268,7 @@ class HttpClient:
                     _seconds(response.headers.get("Retry-After")),
                 )
                 if response.status_code in BLOCKED and limiter is not None:
-                    limiter.blocked()
+                    limiter.blocked(response.status_code)
                 if response.status_code not in RETRY_STATUSES:
                     raise last_error
                 delay = self._delay(attempt, response.headers.get("Retry-After"))

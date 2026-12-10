@@ -350,13 +350,15 @@ class Nightly:
             errors = ", ".join(f"{k} ×{v}" for k, v in kinds.most_common()) or "none"
             out.append(f"• {watcher.name}: {polls} polls{every}{per_poll}; errors: {errors}")
         for site, limiter in self.limiters.items():
-            blocks = limiter.blocks - self._last.get(f"blocks:{site}", {}).get("blocks", 0)
+            last = self._last.get(f"blocks:{site}", {})
+            blocks = limiter.blocks - last.get("blocks", 0)
+            refused = limiter.refusals - last.get("refusals", 0)
             line = (f"• {SITE_NAMES.get(site, site)} requests: {limiter.per_minute:.1f} a minute "
-                    f"(most {limiter.max_rate * 60:.0f})")
+                    f"(most {limiter.max_rate * 60:.0f}); refused by the site: {refused}")
             if blocks:
-                line += f", the site blocked {blocks}× (each time 20% slower)"
+                line += f", slowed down {blocks}× (each time 20%)"
             elif limiter.per_minute < limiter.max_rate * 60:
-                line += ", slowed down earlier because the site blocked"
+                line += " (slowed down earlier)"
             out.append(line)
         counts = self.store.delivery_counts(since=now - LOOKBACK_S)
         sent = sum(v for (_, s), v in counts.items() if s == SENT)
@@ -372,7 +374,9 @@ class Nightly:
             w.key: {"polls": w.stats.polls, "requests": w.stats.requests, "error_kinds": dict(w.stats.error_kinds)}
             for w in self.watchers
         }
-        self._last.update({f"blocks:{site}": {"blocks": lim.blocks} for site, lim in self.limiters.items()})
+        self._last.update(
+            {f"blocks:{site}": {"blocks": lim.blocks, "refusals": lim.refusals} for site, lim in self.limiters.items()}
+        )
         self._last_at = now
 
 

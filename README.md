@@ -49,10 +49,13 @@ comparison against **otomoto.pl** (Poland).
   limiter; `RATE_LIMIT_2DEHANDS` and `RATE_LIMIT_AUTOSCOUT24` (26 and 24 a minute) are the most
   it uses, 90% of it for polling, the rest for the seller lookups and the audit. **When a site
   blocks, the bot slows down by itself**: that site's rate drops by 20%, rises again by 5% after
-  every 10 minutes without a block, but for 6 hours stays below the rate that was blocked. It
-  settles just under the address's limit instead of running into it every few minutes. The rate
-  it learned is kept across restarts, logged in the heartbeat (`site 17.3/24 requests/min`) and
-  shown in the night report. AutoScout24's whole-list read then also happens less often, so the
+  every 10 minutes without a block, but for 2 hours stays below the rate that was blocked. It
+  settles just under the address's limit instead of running into it every few minutes. A lone
+  refusal doesn't count (some addresses get an isolated 403 from 2dehands now and then, whatever
+  the rate): a block is one that persists (the next request is refused too) or, for a 429, comes
+  again within 15 minutes. The rate it learned is kept across restarts, logged in the heartbeat
+  (`site 17.3/24 requests/min (3 refused, 1× slowed down since start)`) and shown in the night
+  report. AutoScout24's whole-list read then also happens less often, so the
   top of the list is still polled often. `SPEED=50` halves all requests. During a block the bot
   tries again at least once a minute (or when the site says, `Retry-After`) and carries on where
   it stopped: listings published during the block are sent when it ends.

@@ -54,8 +54,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   (the 429s always hit the top-of-list request, never the whole-list reads), and on Railway more
   strictly than where the budget was measured; after each block the bot came back at full rate.
   The rate limit now adapts: a block (429, or 403 on 2dehands) slows that site down by 20%, it
-  rises again slowly without blocks, stays below the rate that was blocked for 6 hours, and is
-  kept across restarts. `RATE_LIMIT_*` is the most it uses. The whole AutoScout24 list is read
+  rises again slowly without blocks, stays below the rate that was blocked for 2 hours, and is
+  kept across restarts. A lone refusal is only counted: a block is one that persists or (429)
+  comes again within 15 minutes, since some addresses get an isolated 403 from 2dehands now and
+  then at any rate. `RATE_LIMIT_*` is the most it uses. The whole AutoScout24 list is read
   less often when the rate drops, so the top is still polled often. `Retry-After` is honoured.
 
 ### Changed

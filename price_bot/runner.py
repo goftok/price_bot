@@ -251,8 +251,8 @@ class Bot:
             age = f"{now - s.last_ok_at:.0f}s ago" if s.last_ok_at else "never"
             limiter = self.limiters.get(w.source.name)
             rate = f", site {limiter.per_minute:.1f}/{limiter.max_rate * 60:.0f} requests/min" if limiter else ""
-            if limiter and limiter.blocks:
-                rate += f" ({limiter.blocks} block(s) since start)"
+            if limiter and limiter.refusals:
+                rate += f" ({limiter.refusals} refused, {limiter.blocks}× slowed down since start)"
             log.info(
                 "♥ %s: %d polls, %d errors, %d new, %d queued (%d found late), %.1f requests/poll%s, last ok %s",
                 w.name,

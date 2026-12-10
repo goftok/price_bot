@@ -97,7 +97,8 @@ def test_the_learned_request_rate_survives_a_restart(store):
     bot = SimpleNamespace(store=store)
     first = RateLimiter(per_minute=24, burst=4, name="www.autoscout24.com")
     Bot._keep_rate(bot, "autoscout24", first)
-    first.blocked()  # 24 -> 19.2, saved
+    first.blocked()
+    first.blocked()  # a block: 24 -> 19.2, saved
     after_restart = RateLimiter(per_minute=24, burst=4)
     Bot._keep_rate(bot, "autoscout24", after_restart)
     assert after_restart.per_minute == first.per_minute < 24
