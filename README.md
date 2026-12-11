@@ -96,7 +96,7 @@ poetry run python main.py
 | `AUDIT_INTERVAL_MIN` | `60` | self-check interval, `0` disables it |
 | `NIGHTLY_AT` | `03:30` | Brussels time of the night check and report, `off` disables it |
 | `NIGHTLY_SAMPLE` | `100` | listing pages per site read at night for the publication times |
-| `NIGHTLY_RATE` | `10` | requests per minute of the night check (inside the site's budget) |
+| `NIGHTLY_RATE` | `10` | most requests per minute per site for the night check (40% of the site's rate) |
 | `CATCHUP_WINDOW_MIN` | `180` | after longer downtime the bot re-baselines instead of sending a backlog |
 | `ENRICH_OTOMOTO` / `ENRICH_SELLER` | `1` | otomoto price comparison / 2dehands seller info |
 | `PLN_PER_EUR` | live NBP rate | fixed exchange rate override |
@@ -188,10 +188,12 @@ listings missing from the list get their page checked. Neither site tells sold f
 again. The rest of the message (price comparison, seller) stays as it was. If a site blocks the
 check (403/429), it stops for that night and the report says so; the watchers keep their budget.
 
-The whole night check takes about 10-20 minutes (about 60 requests for the 2dehands list, 10 for
-AutoScout24, plus the pages) and only uses what the watchers leave of each site's budget. Run it
-now (it uses the same `.env` / `DATA_DIR` as the bot, and reads at 5 requests a minute per site so
-that it can run next to the bot; that makes it slower):
+The night check takes about 40 minutes: about 60 requests for the 2dehands list and 10 for
+AutoScout24, plus a few hundred listing pages (on Railway, 300 for 2dehands and 170 for
+AutoScout24 in one night). Both sites are checked at once, each with 40% of the site's current
+request rate (at most `NIGHTLY_RATE`); the watchers poll a little slower meanwhile, at an hour when
+hardly anything is published. Run it now (it uses the same `.env` / `DATA_DIR` as the bot, and
+reads at 5 requests a minute per site so that it can run next to the bot; that makes it slower):
 
 ```shell
 poetry run python -m price_bot.nightly --no-send   # print the report; --no-edit: don't touch messages

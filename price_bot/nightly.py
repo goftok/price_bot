@@ -23,6 +23,7 @@ import logging
 import random
 import statistics
 import sys
+import threading
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -55,6 +56,10 @@ TZ = ZoneInfo("Europe/Brussels")
 LOOKBACK_S = 24 * 3600
 STATUS_LINES = {GONE: "❌ NO LONGER ONLINE (sold or removed)", RESERVED: "⏸️ RESERVED"}
 EDIT_GAP_S = 3.1  # between two message edits: Telegram allows ~20 messages a minute in one group
+# Inside the bot the check takes this share of a site's current request rate (at most NIGHTLY_RATE):
+# the watchers poll a little slower for the ~40 minutes it takes, when hardly anything is published.
+# With only what they left over it took over 5 hours on Railway.
+NIGHT_SHARE = 0.4
 # How a listing that should have reached the chat went missing, for the report.
 PROBLEMS = {
     "never_seen": "never seen by the bot",
@@ -142,29 +147,40 @@ class Nightly:
         self.senders = list(senders)
         self.limiters = limiters or {}
         self.started_at = started_at
-        # Low priority: in the bot it only uses what the watchers leave of the site's budget.
-        self.sources = sources or (
-            lambda name: SOURCES[name](HttpClient(min_interval=60 / rate_per_min, retries=2, background=True))
-        )
+        self.sources = sources or self._source
         self.sleep = sleep
         self.wait = wait or sleep  # before re-checking listings the bot has not seen yet; true: stop
         self._last: dict[str, dict] = {}  # watcher stats (and site blocks) at the last report
+        self._edit_lock = threading.Lock()  # both sites edit messages in the same chats
         self._last_at: Optional[float] = None
+
+    def _source(self, name: str) -> Source:
+        limiter = self.limiters.get(name)
+        if limiter is None:  # on its own (the CLI): slowly, with what is left
+            return SOURCES[name](HttpClient(min_interval=60 / self.rate_per_min, retries=2, background=True))
+        rate = min(self.rate_per_min, NIGHT_SHARE * limiter.per_minute)
+        return SOURCES[name](HttpClient(min_interval=60 / rate, retries=2))
 
     # ----------------------------------------------------------------- the night
 
     def run(self, now: Optional[float] = None, edit: bool = True) -> str:
         now = time.time() if now is None else now
         since = now - LOOKBACK_S
-        nights = []
-        for search in watched_searches(self.store, self.subscriptions):
-            night = SearchNight(search)
+        nights = [SearchNight(search) for search in watched_searches(self.store, self.subscriptions)]
+
+        def check(night: SearchNight) -> None:
             try:
                 self._check(night, now, since, edit)
             except Exception as exc:  # one site failing must not cost the other its report
-                log.exception("nightly check of %s failed", search.key)
+                log.exception("nightly check of %s failed", night.search.key)
                 night.error = f"{type(exc).__name__}: {exc}"
-            nights.append(night)
+
+        # The sites side by side (each has its own request limit).
+        threads = [threading.Thread(target=check, args=(n,), name=f"nightly-{n.search.source}") for n in nights]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
         report = self.report(nights, now)
         self._snapshot(now)
         return report
@@ -260,17 +276,18 @@ class Nightly:
         details = Enrichment.from_dict(json.loads(row["details_json"])) if row["details_json"] else None
         status = f"{STATUS_LINES[state]} · {_clock(time.time())}" if state else None
         message = build_message(listing, details, sub.distance_label if sub else None, status=status)
-        for _ in range(3):
-            try:
-                self.telegram.edit_listing(row["chat_id"], row["message_id"], message)
-                self.sleep(EDIT_GAP_S)
-                return True
-            except RetryLater as exc:
-                self.sleep(min(exc.seconds, 60))
-            except TelegramError as exc:
-                log.warning("nightly: could not mark %s in %s: %s", listing.id, row["chat_id"], exc)
-                return False
-        return False
+        with self._edit_lock:
+            for _ in range(3):
+                try:
+                    self.telegram.edit_listing(row["chat_id"], row["message_id"], message)
+                    self.sleep(EDIT_GAP_S)
+                    return True
+                except RetryLater as exc:
+                    self.sleep(min(exc.seconds, 60))
+                except TelegramError as exc:
+                    log.warning("nightly: could not mark %s in %s: %s", listing.id, row["chat_id"], exc)
+                    return False
+            return False
 
     # ----------------------------------------------------------------- the report
 
@@ -295,11 +312,17 @@ class Nightly:
         if night.published_to_sent:
             v = night.published_to_sent
             within = " · ".join(f"{s} s {sum(x <= s for x in v) / len(v) * 100:.0f}%" for s in (10, 15, 30, 60))
-            out.append(f"• {what} → in the chat: {_spread(v)} ({len(v)} listings looked at)")
+            note = "; the site shows a listing ~30 s after it is created" if search.source == "autoscout24" else ""
+            out.append(f"• {what} → in the chat: {_spread(v)} ({len(v)} listings looked at{note})")
             out.append(f"   within {within}")
         if night.published_to_sent_further_down:
-            out.append(f"• Went online further down the list ({len(night.published_to_sent_further_down)}): "
-                       f"{what.lower()} → in the chat {_spread(night.published_to_sent_further_down)}")
+            late = night.published_to_sent_further_down
+            if search.source == "autoscout24":  # created long before they went online: not the bot's speed
+                out.append(f"• {len(late)} went online further down the list, typically hours after they were "
+                           f"created (approval, or the dealer published later): not counted above")
+            else:
+                out.append(f"• Went online further down the list ({len(late)}): "
+                           f"{what.lower()} → in the chat {_spread(late)}")
         if night.found_to_sent:
             out.append(f"• Found → in the chat: {_spread(night.found_to_sent)}")
         if night.late:

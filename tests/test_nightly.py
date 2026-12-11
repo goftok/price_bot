@@ -214,3 +214,16 @@ def test_details_round_trip():
     details = Enrichment(otomoto=Estimate("u", 1, 2, 3), seller=SellerInfo("1 jaar", 4, None))
     assert Enrichment.from_dict(json.loads(json.dumps(details.to_dict()))) == details
     assert Enrichment.from_dict(None) == Enrichment()
+
+
+def test_in_the_bot_the_night_check_takes_a_share_of_the_site_s_rate(store):
+    from price_bot.http import RateLimiter
+
+    limiter = RateLimiter(per_minute=12, burst=4)  # AutoScout24 after it slowed down
+    nightly = Nightly(store, {}, None, rate_per_min=10, limiters={"autoscout24": limiter})
+    source = nightly._source("autoscout24")
+    assert source.http.min_interval == pytest.approx(60 / 4.8) and source.http.reserve == 0  # 40% of 12
+    nightly = Nightly(store, {}, None, rate_per_min=10, limiters={"2dehands": RateLimiter(per_minute=26, burst=4)})
+    assert nightly._source("2dehands").http.min_interval == pytest.approx(6.0)  # at most NIGHTLY_RATE
+    alone = Nightly(store, {}, None, rate_per_min=5)  # the CLI next to the bot: slow, with what is left
+    assert alone._source("2dehands").http.reserve > 0
