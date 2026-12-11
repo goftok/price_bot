@@ -101,17 +101,36 @@ class WallClock:
         return self.now
 
 
-def test_a_block_slows_the_site_down_once_per_block():
+def test_a_429_slows_down_when_it_persists_or_repeats_once_per_block():
     wall = WallClock()
     limiter = RateLimiter(per_minute=20, burst=4, name="site", clock=wall)
-    limiter.blocked()
-    assert limiter.per_minute == pytest.approx(16)
-    wall.now += 30
-    limiter.blocked()  # the same block: its next failed request
+    limiter.blocked(429)
+    assert limiter.per_minute == 20 and limiter.blocks == 0  # a lone refusal: only noted
+    wall.now += 4
+    limiter.blocked(429)  # the next request is refused too: a block
     assert limiter.per_minute == pytest.approx(16) and limiter.blocks == 1
-    wall.now += 61
-    limiter.blocked()
+    wall.now += 30
+    limiter.blocked(429)  # still the same block
+    assert limiter.per_minute == pytest.approx(16) and limiter.blocks == 1
+    wall.now += 10 * 60
+    limiter.blocked(429)  # again within 15 minutes: still too fast
     assert limiter.per_minute == pytest.approx(12.8) and limiter.blocks == 2
+    wall.now += 30 * 60
+    limiter.blocked(429)  # half an hour later, alone: only noted
+    assert limiter.per_minute == pytest.approx(12.8) and limiter.refusals == 5
+
+
+def test_an_isolated_403_now_and_then_does_not_slow_2dehands_down():
+    wall = WallClock()
+    limiter = RateLimiter(per_minute=26, burst=4, clock=wall)
+    for _ in range(4):  # seen live on one address: single 403s minutes apart, the next request fine
+        limiter.blocked(403)
+        wall.now += 5 * 60
+    assert limiter.per_minute == 26
+    limiter.blocked(403)
+    wall.now += 5
+    limiter.blocked(403)  # a real block: it persists
+    assert limiter.per_minute == pytest.approx(20.8)
 
 
 def test_the_rate_never_drops_below_a_quarter():
@@ -126,14 +145,15 @@ def test_the_rate_never_drops_below_a_quarter():
 def test_without_blocks_the_rate_rises_but_stays_below_the_blocked_rate_for_hours(clock):
     wall = WallClock()
     limiter = RateLimiter(per_minute=20, burst=4, clock=wall)
-    limiter.blocked()  # at 20/min -> 16
+    limiter.blocked()
+    limiter.blocked()  # a block at 20/min -> 16
     rates = []
-    for _ in range(12):  # two hours without a block
+    for _ in range(11):  # almost two hours without a block
         wall.now += 601
         limiter.acquire()
         rates.append(round(limiter.per_minute, 2))
     assert rates[:3] == [17, 18, 19] and max(rates) == 19  # 95% of the 20 that was blocked
-    wall.now += 6 * 3600
+    wall.now += 3600
     limiter.acquire()
     assert limiter.per_minute == pytest.approx(20)  # hours later it tries the full rate again
     wall.now += 601
@@ -146,6 +166,7 @@ def test_the_learned_rate_is_saved_and_restored():
     saved = []
     limiter = RateLimiter(per_minute=24, burst=4, clock=wall)
     limiter.on_change = lambda lim: saved.append(lim.state())
+    limiter.blocked()
     limiter.blocked()
     assert saved[-1]["rate"] == pytest.approx(19.2) and saved[-1]["blocked_rate"] == pytest.approx(24)
 
@@ -172,5 +193,8 @@ def test_a_429_or_403_slows_the_host_down_and_retry_after_is_kept(clock):
     with pytest.raises(FetchError) as info:
         client.get("https://blocking.test/lst")
     assert len(calls) == 1 and info.value.status == 429 and info.value.retry_after == 30
-    assert limiter.per_minute == pytest.approx(24) and limiter.blocks == 1
+    assert limiter.per_minute == 30 and limiter.refusals == 1  # one refusal: noted
+    with pytest.raises(FetchError):
+        client.get("https://blocking.test/lst")
+    assert limiter.per_minute == pytest.approx(24) and limiter.blocks == 1  # it persists: slower
     http_module._limiters.pop("blocking.test")

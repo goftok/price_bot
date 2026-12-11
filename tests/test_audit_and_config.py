@@ -168,3 +168,25 @@ def test_speed_scales_requests_down(monkeypatch):
     for site in ("2dehands", "autoscout24"):
         assert half.rate_limit(site) == fast.rate_limit(site) / 2 > 0
         assert half.poll_interval(site) == fast.poll_interval(site) * 2
+
+
+def test_on_railway_the_database_belongs_on_the_volume(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from price_bot.settings import Settings, storage_warning
+
+    assert storage_warning(Path("data"), {}) is None  # not on Railway
+    railway = {"RAILWAY_PROJECT_ID": "p"}
+    assert "No Railway volume is attached" in storage_warning(Path("data"), railway)
+    on_volume = dict(railway, RAILWAY_VOLUME_MOUNT_PATH="/data")
+    assert storage_warning(Path("/data"), on_volume) is None
+    assert storage_warning(Path("/data/bot"), on_volume) is None
+    assert "Set DATA_DIR=/data" in storage_warning(Path("data"), on_volume)
+
+    # Without DATA_DIR the bot uses the volume
+    monkeypatch.delenv("DATA_DIR", raising=False)
+    monkeypatch.setenv("RAILWAY_VOLUME_MOUNT_PATH", str(tmp_path))
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: None, raising=False)
+    assert Settings.from_env().data_dir == tmp_path
+    monkeypatch.setenv("DATA_DIR", "/elsewhere")
+    assert Settings.from_env().data_dir == Path("/elsewhere")

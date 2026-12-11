@@ -16,7 +16,7 @@ from price_bot.enrich import Enricher
 from price_bot.http import HttpClient, RateLimiter, set_host_limit
 from price_bot.models import Filters, SearchConfig, Subscription, search_key
 from price_bot.nightly import Nightly, next_run, note_start, send_report
-from price_bot.settings import Settings
+from price_bot.settings import Settings, storage_warning
 from price_bot.sources import SOURCES
 from price_bot.store import PENDING, SENT, Store
 from price_bot.telegram import Telegram
@@ -177,10 +177,14 @@ class Bot:
             self._spawn("nightly", self._nightly_loop)
         names = ", ".join(w.name for w in self.watchers)
         mode = " (DRY RUN: nothing is sent)" if self.settings.dry_run else ""
-        log.info("price bot %s started%s: %s", __version__, mode, names)
+        log.info("price bot %s started%s: %s; database %s", __version__, mode, names, self.settings.data_dir)
         self.alerter.notify(
             f"🤖 price bot {__version__} started{mode}\n" + "\n".join(f"• {w.name}" for w in self.watchers)
         )
+        warning = storage_warning(self.settings.data_dir)
+        if warning:
+            log.warning("%s", warning)
+            self.alerter.notify(f"⚠️ {warning}")
 
     def _check_chats(
         self, pairs: list[tuple[Subscription, SearchConfig]]
@@ -251,8 +255,8 @@ class Bot:
             age = f"{now - s.last_ok_at:.0f}s ago" if s.last_ok_at else "never"
             limiter = self.limiters.get(w.source.name)
             rate = f", site {limiter.per_minute:.1f}/{limiter.max_rate * 60:.0f} requests/min" if limiter else ""
-            if limiter and limiter.blocks:
-                rate += f" ({limiter.blocks} block(s) since start)"
+            if limiter and limiter.refusals:
+                rate += f" ({limiter.refusals} refused, {limiter.blocks}× slowed down since start)"
             log.info(
                 "♥ %s: %d polls, %d errors, %d new, %d queued (%d found late), %.1f requests/poll%s, last ok %s",
                 w.name,

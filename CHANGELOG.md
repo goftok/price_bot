@@ -54,13 +54,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   (the 429s always hit the top-of-list request, never the whole-list reads), and on Railway more
   strictly than where the budget was measured; after each block the bot came back at full rate.
   The rate limit now adapts: a block (429, or 403 on 2dehands) slows that site down by 20%, it
-  rises again slowly without blocks, stays below the rate that was blocked for 6 hours, and is
-  kept across restarts. `RATE_LIMIT_*` is the most it uses. The whole AutoScout24 list is read
+  rises again slowly without blocks, stays below the rate that was blocked for 2 hours, and is
+  kept across restarts. A lone refusal is only counted: a block is one that persists or (429)
+  comes again within 15 minutes, since some addresses get an isolated 403 from 2dehands now and
+  then at any rate. `RATE_LIMIT_*` is the most it uses. The whole AutoScout24 list is read
   less often when the rate drops, so the top is still polled often. `Retry-After` is honoured.
 
 ### Changed
 - The Otomoto/seller details added to a message are stored, so a later edit keeps them.
 - The heartbeat shows each site's current request rate and blocks since start.
+- On Railway the database goes on the attached volume when `DATA_DIR` is not set
+  (`RAILWAY_VOLUME_MOUNT_PATH`), and the bot warns in `ADMIN_CHAT_ID` at start when there is no
+  volume or `DATA_DIR` is not on it (the database is then lost on every deploy).
 
 ## [6.1.0] - 09-12.2026
 

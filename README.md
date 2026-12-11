@@ -49,10 +49,13 @@ comparison against **otomoto.pl** (Poland).
   limiter; `RATE_LIMIT_2DEHANDS` and `RATE_LIMIT_AUTOSCOUT24` (26 and 24 a minute) are the most
   it uses, 90% of it for polling, the rest for the seller lookups and the audit. **When a site
   blocks, the bot slows down by itself**: that site's rate drops by 20%, rises again by 5% after
-  every 10 minutes without a block, but for 6 hours stays below the rate that was blocked. It
-  settles just under the address's limit instead of running into it every few minutes. The rate
-  it learned is kept across restarts, logged in the heartbeat (`site 17.3/24 requests/min`) and
-  shown in the night report. AutoScout24's whole-list read then also happens less often, so the
+  every 10 minutes without a block, but for 2 hours stays below the rate that was blocked. It
+  settles just under the address's limit instead of running into it every few minutes. A lone
+  refusal doesn't count (some addresses get an isolated 403 from 2dehands now and then, whatever
+  the rate): a block is one that persists (the next request is refused too) or, for a 429, comes
+  again within 15 minutes. The rate it learned is kept across restarts, logged in the heartbeat
+  (`site 17.3/24 requests/min (3 refused, 1× slowed down since start)`) and shown in the night
+  report. AutoScout24's whole-list read then also happens less often, so the
   top of the list is still polled often. `SPEED=50` halves all requests. During a block the bot
   tries again at least once a minute (or when the site says, `Retry-After`) and carries on where
   it stopped: listings published during the block are sent when it ends.
@@ -105,9 +108,24 @@ Run **one service** with `CONFIG_TO_USE=all`. The two 2dehands configs then shar
 there are half the requests and one database. Running one service per config (as before) still
 works.
 
-Attach a **volume** and set `DATA_DIR` to its mount path (e.g. `/data`). Without a volume the
-database is wiped on every deploy. The bot then re-baselines and doesn't flood the chat, but
-listings published while the deploy was running are skipped.
+**Attach a volume.** Every deploy (a push, a variable change, a restart) starts the bot in a new
+container whose own disk is empty. A volume is a disk that stays. Without one the database is
+wiped on every deploy: the bot starts from scratch (it doesn't flood the chat, but listings
+published while the deploy was running are skipped), the request rates it learned and the night
+report's 24 hours start over. The bot warns in `ADMIN_CHAT_ID` at start when it runs on Railway
+without a volume.
+
+1. In the project, press ⌘K (or right-click the canvas) and create a volume; pick the bot's service.
+2. Mount path: `/data`.
+3. Leave `DATA_DIR` unset (the bot uses the volume's path, `RAILWAY_VOLUME_MOUNT_PATH`) or set it
+   to `/data`. If it is set to anything else (e.g. `data`), remove it or change it.
+4. Redeploy. The start log says `database /data`. The first start on the new volume records the
+   current listings as usual; from then on a redeploy catches up on what was published meanwhile
+   (up to `CATCHUP_WINDOW_MIN`, 3 hours).
+
+The database stays small (old rows are pruned), so the smallest volume is plenty. With a volume
+Railway stops the old deployment before starting the new one, so a deploy has a few seconds of
+downtime; the bot catches up after it. Optional: scheduled backups in the service's Backups tab.
 
 ## Searches
 
