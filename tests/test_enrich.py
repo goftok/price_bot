@@ -144,3 +144,29 @@ def test_parse_seller_fallback_and_missing():
     info = parse_seller('<div class="x"><div>16 jaar actief op 2dehands</div></div>')
     assert (info.active_for, info.reviews) == ("16 jaar", 0)
     assert parse_seller("<html>nothing</html>") is None
+
+
+def test_a_slow_seller_lookup_is_added_with_a_second_edit():
+    import threading
+    import time as _time
+
+    from price_bot.enrich import Estimate
+    from price_bot.enrich.seller import SellerInfo
+
+    enricher = Enricher(otomoto=True, seller=True, budget_s=0.2)
+    estimate = Estimate("https://oto/x", 4000, 5000, 6)
+    seller = SellerInfo("3 jaar", 2, 5.0)
+    enricher.otomoto.estimate = lambda _listing: estimate
+    enricher.seller.get = lambda *_a: (_time.sleep(0.6), seller)[1]  # waits for spare 2dehands requests
+    edits, done = [], threading.Event()
+
+    def then(found):
+        edits.append(found)
+        if len(edits) == 2:
+            done.set()
+
+    enricher.enrich_later(make_listing("x", seller_id="42", seller_name="Levi"), then)
+    assert done.wait(5)
+    assert (edits[0].otomoto, edits[0].seller) == (estimate, None)  # the first edit does not wait for it
+    assert (edits[1].otomoto, edits[1].seller) == (estimate, seller)  # the complete one comes last
+    enricher.close()

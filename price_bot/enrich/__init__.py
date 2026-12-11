@@ -6,7 +6,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Callable, Optional
 
 from price_bot.enrich.otomoto import Estimate, Otomoto
@@ -15,6 +15,11 @@ from price_bot.http import HttpClient
 from price_bot.models import Listing
 
 log = logging.getLogger(__name__)
+
+# The message is out before the lookups: what misses the first edit (``budget_s``) is added with a
+# second edit when it arrives, if within this time (at busy hours the seller lookup waits for spare
+# 2dehands requests; on Railway 262 of ~1400 a day missed 20 s and were dropped).
+LATE_LIMIT_S = 5 * 60
 
 
 @dataclass
@@ -57,8 +62,29 @@ class Enricher:
         return bool(self.otomoto or self.seller)
 
     def enrich_later(self, listing: Listing, then: Callable[[Enrichment], None]) -> None:
-        """Run the lookups in the background and pass the result on (the message is already out)."""
-        self._jobs.submit(self._safe, lambda: then(self.enrich(listing)))
+        """Run the lookups in the background and pass the result on (the message is already out).
+        A lookup that takes longer than ``budget_s`` is passed on again, complete, when it arrives."""
+
+        def job() -> None:
+            started = time.monotonic()
+            result, pending = self._enrich(listing)
+            then(result)
+            for name, future in pending.items():
+                # After the first edit, so that the complete one is the last.
+                future.add_done_callback(lambda f, name=name: self._late(listing, name, f, result, then, started))
+
+        self._jobs.submit(self._safe, job)
+
+    def _late(self, listing: Listing, name: str, future, result: Enrichment, then, started: float) -> None:
+        took = time.monotonic() - started
+        value = None if future.cancelled() else future.result()
+        if value is None:
+            return
+        if took > LATE_LIMIT_S:
+            log.info("%s lookup for %s took %.0fs; the message stays without it", name, listing.id, took)
+            return
+        log.info("%s lookup for %s arrived after %.0fs; adding it", name, listing.id, took)
+        self._jobs.submit(self._safe, then, replace(result, **{name: value}))
 
     def warm_up(self) -> None:
         """Load reference data up front so the first listing is not slower."""
@@ -67,6 +93,10 @@ class Enricher:
             self._pool.submit(self._safe, self.otomoto.pln_per_eur)
 
     def enrich(self, listing: Listing) -> Enrichment:
+        return self._enrich(listing)[0]
+
+    def _enrich(self, listing: Listing) -> tuple[Enrichment, dict]:
+        """What the lookups found within ``budget_s``, and the lookups still running."""
         started = time.monotonic()
         futures = {}
         if self.otomoto:
@@ -74,13 +104,16 @@ class Enricher:
         if self.seller and listing.source == "2dehands" and listing.seller_id:
             futures["seller"] = self._pool.submit(self._safe, self.seller.get, listing.seller_id, listing.seller_name)
         result = Enrichment()
+        pending = {}
         for name, future in futures.items():
             remaining = max(0.0, self.budget_s - (time.monotonic() - started))
             try:
                 setattr(result, name, future.result(timeout=remaining))
             except FutureTimeout:
-                log.info("%s lookup for %s exceeded %.0fs; sending without it", name, listing.id, self.budget_s)
-        return result
+                log.info("%s lookup for %s exceeded %.0fs; adding it when it arrives", name, listing.id,
+                         self.budget_s)
+                pending[name] = future
+        return result, pending
 
     @staticmethod
     def _safe(fn, *args):

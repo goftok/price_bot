@@ -60,8 +60,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   then at any rate. `RATE_LIMIT_*` is the most it uses. The whole AutoScout24 list is read
   less often when the rate drops, so the top is still polled often. `Retry-After` is honoured.
 
+- A lookup that takes longer than 20 s (at busy hours the 2dehands seller lookup waits for spare
+  requests; on Railway 262 of ~1400 a day) was dropped although the message was already out. It is
+  now added with a second edit when it arrives (within 5 minutes).
+
 ### Changed
 - The Otomoto/seller details added to a message are stored, so a later edit keeps them.
+- The night check runs both sites at once, each with 40% of the site's request rate: with only
+  the requests the watchers left over it took 5 h 20 min on Railway (report at 08:49 instead of
+  ~04:10). The AutoScout24 listings that went online hours after they were created are no longer
+  averaged into a speed figure.
 - The heartbeat shows each site's current request rate and blocks since start.
 - On Railway the database goes on the attached volume when `DATA_DIR` is not set
   (`RAILWAY_VOLUME_MOUNT_PATH`), and the bot warns in `ADMIN_CHAT_ID` at start when there is no
