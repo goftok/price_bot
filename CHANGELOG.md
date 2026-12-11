@@ -63,6 +63,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Changed
 - The Otomoto/seller details added to a message are stored, so a later edit keeps them.
 - The heartbeat shows each site's current request rate and blocks since start.
+- On Railway the database goes on the attached volume when `DATA_DIR` is not set
+  (`RAILWAY_VOLUME_MOUNT_PATH`), and the bot warns in `ADMIN_CHAT_ID` at start when there is no
+  volume or `DATA_DIR` is not on it (the database is then lost on every deploy).
 
 ## [6.1.0] - 09-12.2026
 

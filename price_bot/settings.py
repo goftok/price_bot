@@ -33,6 +33,25 @@ def _clock(value: Optional[str]) -> Optional[str]:
     return f"{int(hour):02d}:{int(minute):02d}"
 
 
+def storage_warning(data_dir: Path, env: Optional[dict[str, str]] = None) -> Optional[str]:
+    """On Railway the container's own disk is new on every deploy: the database must be on a volume."""
+    env = dict(os.environ) if env is None else env
+    if not any(env.get(k) for k in ("RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID", "RAILWAY_ENVIRONMENT")):
+        return None
+    volume = env.get("RAILWAY_VOLUME_MOUNT_PATH")
+    lost = (
+        "the database is lost on every deploy: listings published during a deploy are skipped, and the "
+        "learned request rates and the night report's 24 hours start over"
+    )
+    if not volume:
+        return f"No Railway volume is attached, so {lost}. Attach a volume to this service (see README)."
+    data = data_dir.resolve()
+    mount = Path(volume).resolve()
+    if data != mount and mount not in data.parents:
+        return f"DATA_DIR={data_dir} is not on the Railway volume ({volume}), so {lost}. Set DATA_DIR={volume}."
+    return None
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: Optional[str]
@@ -68,7 +87,8 @@ class Settings:
             bot_token=_env("BOT_TOKEN"),
             configs=_env("CONFIG_TO_USE", "all") or "all",
             admin_chat_id=_env("ADMIN_CHAT_ID"),
-            data_dir=Path(_env("DATA_DIR", "data") or "data"),
+            # A Railway volume says where it is mounted: used when DATA_DIR is not set.
+            data_dir=Path(_env("DATA_DIR") or _env("RAILWAY_VOLUME_MOUNT_PATH") or "data"),
             dry_run=_bool("DRY_RUN", False),
             log_level=(_env("LOG_LEVEL", "INFO") or "INFO").upper(),
             poll_interval_2dehands=_float("POLL_INTERVAL_2DEHANDS", 1.0),
