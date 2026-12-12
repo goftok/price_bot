@@ -44,6 +44,9 @@ class InstantEnricher:
         self.calls += 1
         then(self.enrichment)
 
+    def views_at_send(self, listing, sent_at):
+        pass
+
 
 def setup(store, outcomes):
     store.register_search("k", "2dehands", {}, [])

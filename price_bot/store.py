@@ -88,6 +88,11 @@ CREATE TABLE IF NOT EXISTS listing_checks (
 COLUMNS = [
     ("deliveries", "details_json", "TEXT"),  # what the lookups found (Otomoto, seller), to rebuild the message
     ("deliveries", "marked", "TEXT"),  # the listing state shown in the message (reserved, gone)
+    ("listing_checks", "views", "INTEGER"),  # 2dehands: views and saves when it was looked at
+    ("listing_checks", "saves", "INTEGER"),
+    ("listing_checks", "send_views", "INTEGER"),  # 2dehands: views and saves right after it was sent
+    ("listing_checks", "send_saves", "INTEGER"),
+    ("listing_checks", "send_read_at", "REAL"),  # when that page was read
 ]
 
 # listing_checks.state values (the nightly check)
@@ -394,14 +399,40 @@ class Store:
         """Deliveries sent since then, oldest first."""
         return self._query("SELECT * FROM deliveries WHERE status = ? AND sent_at >= ? ORDER BY sent_at", (SENT, since))
 
-    def record_check(self, source: str, listing_id: str, state: str, published_at: Optional[float], at: float) -> None:
+    def record_check(
+        self,
+        source: str,
+        listing_id: str,
+        state: str,
+        published_at: Optional[float],
+        at: float,
+        views: Optional[int] = None,
+        saves: Optional[int] = None,
+    ) -> None:
         with self._tx() as c:
             c.execute(
-                "INSERT INTO listing_checks (source, listing_id, state, published_at, checked_at) "
-                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(source, listing_id) DO UPDATE SET state = excluded.state, "
+                "INSERT INTO listing_checks (source, listing_id, state, published_at, checked_at, views, saves) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source, listing_id) DO UPDATE SET state = excluded.state, "
                 "checked_at = excluded.checked_at, "
-                "published_at = COALESCE(excluded.published_at, listing_checks.published_at)",
-                (source, listing_id, state, published_at, at),
+                "published_at = COALESCE(excluded.published_at, listing_checks.published_at), "
+                "views = COALESCE(excluded.views, listing_checks.views), "
+                "saves = COALESCE(excluded.saves, listing_checks.saves)",
+                (source, listing_id, state, published_at, at, views, saves),
+            )
+
+    def record_send_views(
+        self, source: str, listing_id: str, views: int, saves: int, published_at: Optional[float], at: float
+    ) -> None:
+        """How often the listing had been looked at when the bot sent it (the first such read counts)."""
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO listing_checks (source, listing_id, state, published_at, checked_at, send_views, "
+                "send_saves, send_read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source, listing_id) DO UPDATE "
+                "SET published_at = COALESCE(listing_checks.published_at, excluded.published_at), "
+                "send_views = COALESCE(listing_checks.send_views, excluded.send_views), "
+                "send_saves = COALESCE(listing_checks.send_saves, excluded.send_saves), "
+                "send_read_at = COALESCE(listing_checks.send_read_at, excluded.send_read_at)",
+                (source, listing_id, ACTIVE, published_at, at, views, saves, at),
             )
 
     def checks(self, source: str, listing_ids: Iterable[str]) -> dict[str, sqlite3.Row]:

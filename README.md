@@ -18,8 +18,9 @@ comparison against **otomoto.pl** (Poland).
 
 * **Fast.** Each site's request budget is used for polling as often as it allows (2dehands about
   every 6–7 s, AutoScout24 about every 6 s, the whole AutoScout24 list every 20 s). A new listing
-  is sent the moment it is found; the Otomoto price comparison and the seller info are looked up
-  afterwards and added to the message by editing it.
+  is sent the moment it is found; the Otomoto price comparison, the 2dehands seller info and the
+  AutoScout24 seller's phone number are looked up afterwards and added to the message by editing
+  it (what takes longer than 20 s comes with a second edit).
 * **Nothing is lost.** A matching listing is written to the outbox in the same transaction that
   marks it as seen. Telegram outages, 429 rate limits and crashes only delay a message: it stays
   `pending` and is retried (also after a restart). Photos Telegram can't fetch fall back to a text
@@ -86,6 +87,7 @@ poetry run python main.py
 | `CHAT_ID4`, `CHAT_ID5` | – | chats used by the configs in `price_bot/config.py` |
 | `CONFIG_TO_USE` | `all` | `all`, one config name, or a comma-separated list |
 | `ADMIN_CHAT_ID` | – | where alerts and audit reports go (optional, recommended) |
+| `REPORT_CHAT_ID` | `ADMIN_CHAT_ID` | where the night report goes |
 | `DATA_DIR` | `data` | where the SQLite database lives; **must be persistent** (Railway volume) |
 | `DRY_RUN` | `0` | `1` = log messages instead of sending them |
 | `SPEED` | `100` | percent of the fastest polling; `50` = half the requests |
@@ -99,6 +101,8 @@ poetry run python main.py
 | `NIGHTLY_RATE` | `10` | most requests per minute per site for the night check (40% of the site's rate) |
 | `CATCHUP_WINDOW_MIN` | `180` | after longer downtime the bot re-baselines instead of sending a backlog |
 | `ENRICH_OTOMOTO` / `ENRICH_SELLER` | `1` | otomoto price comparison / 2dehands seller info |
+| `ENRICH_PHONE` | `1` | AutoScout24: the seller's phone number, added to the message |
+| `VIEWS_AT_SEND` | `30` | % of the 2dehands listings whose views are read right after sending (100 = all; each is a request) |
 | `PLN_PER_EUR` | live NBP rate | fixed exchange rate override |
 | `LOG_LEVEL` | `INFO` | |
 
@@ -159,20 +163,34 @@ reads slowly (5 requests a minute) so that, next to the bot, 2dehands does not b
 ## Night report
 
 Every night at `NIGHTLY_AT` (03:30 Brussels time, when hardly anything is published) the bot
-checks the last 24 hours and sends a report to `ADMIN_CHAT_ID`. Per site:
+checks the last 24 hours and sends a report to `REPORT_CHAT_ID` (or `ADMIN_CHAT_ID` if that is not
+set). Per site:
 
 * **Sent**: how many listings went to the chats.
 * **Published → in the chat** (2dehands) / **Created → in the chat** (AutoScout24): median,
   mean, 90th percentile, and the share that arrived within 10, 15, 30 and 60 s. The publication
-  time is only on the listing's own page, so up to `NIGHTLY_SAMPLE` pages per site are read for
-  it. AutoScout24 shows a listing in its search about 30 s after it was created, so its numbers
-  can't get much below that.
+  time is only on the listing's own page: for 2dehands up to `NIGHTLY_SAMPLE` pages are read for
+  it at night; AutoScout24's page is read anyway for the phone number, which gives the creation
+  time of every listing. AutoScout24 shows a listing in its search about 30 s after it was
+  created, so its numbers can't get much below that. The slowest (over 60 s) are listed with their
+  links; listings published while the bot was restarting are counted apart (the bot was not
+  running, so they say nothing about its speed).
 * **Found → in the chat**: from the moment the bot saw a listing to the moment Telegram accepted
   the message (normally under a second).
 * **Completeness**: every listing that matches a config and was online since yesterday, against
   what was sent, e.g. `✅ cars_2dehands_4: 412/412 of the matching listings online since yesterday
   delivered (100.0%)`. Each one that was lost is listed with its link and why ("never seen by the
   bot", "sending failed (…)", …), for debugging.
+* **Views when we sent it** (2dehands): how many people had already opened the listing when the
+  bot's message went out, e.g. `0 views 64% · 1 views 18% · 2-4 views 14% · 5+ views 4%`: the
+  speed compared with everyone else (a listing can have 15-20 views within 2-3 minutes). The page
+  is read right after sending for `VIEWS_AT_SEND` percent of the listings (default 30: each read is
+  a request from the polling budget; 100 measures every listing). Each read gets a log line, e.g.
+  `2dehands m2476190864: 0 views, 0 saves when sent (9 s after publication; page read 0.6 s after
+  sending)`. The bot's own page reads were not counted as views in a live test.
+* **Views** (2dehands): how often the listings were looked at ("bekeken") and saved ("bewaard"),
+  from the same pages (the search results don't have it), with the most viewed ones. Every page
+  looked at also gets a log line, e.g. `nightly 2dehands m2476122866: 49 views, 0 saves after 9 h`.
 * **No longer online**: how many of the sent listings are gone or reserved, and how many
   messages were marked.
 

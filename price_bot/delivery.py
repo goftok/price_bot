@@ -145,12 +145,15 @@ class ChatSender:
                     )
             return 1.0
 
-        self.store.mark_sent(delivery.id, message_id, time.time())
+        sent_at = time.time()
+        self.store.mark_sent(delivery.id, message_id, sent_at)
         self.sent += 1
         lag = time.time() - delivery.created_at
         log.info(
             "sent %s %s → %s (%s) in %.1fs", listing.source, listing.id, delivery.subscription, listing.title[:60], lag
         )
+        if self.enricher:
+            self.enricher.views_at_send(listing, sent_at)
         if self.enricher and self.enricher.active and message_id is not None:
             chat = self.target_chat_id
 

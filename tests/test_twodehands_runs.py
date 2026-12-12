@@ -554,3 +554,30 @@ def test_simulated_day_every_listing_is_sent(store, seed):
     # One request per run (3 here, 2 on the real site), the sweep, the promoted blocks, and what this
     # harsh day costs on top (late arrivals, listings counted but not shown, bursts of bad answers).
     assert sum(requests) / len(requests) < 4.2
+
+
+def test_a_short_list_read_whole_raises_no_sweep_warning(store, caplog):
+    # Seen live just after the daily reset of "today": 19 listings, a run of one at position 1, the
+    # main run from position 7. The bot lost the run at 7 now and then and the sweep found it again,
+    # each time with a warning and the last polls, although every poll read the whole list.
+    from price_bot.sources.twodehands import RunHead, _Poll, _State
+
+    site = Site([([10], [200_000]), ([20, 21], [150_000, 149_000]), ([30], [199_000 - i * 10 for i in range(12)])])
+    source = TwoDehands(FakeHttp(site))
+    state = _State(heads=[RunHead(position=1)], surveyed=True)
+
+    def sweep() -> list[str]:
+        caplog.clear()
+        poll_ = _Poll(query=QUERY)
+        source._get(poll_, state, 0, 30)
+        state.heads = [RunHead(position=1)]  # the run at 7 is not followed
+        state.sweep_page = 0
+        source._sweep(poll_, state)
+        return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+
+    caplog.set_level(logging.INFO)
+    assert sweep() == []  # the whole list was read: nothing was missed
+    assert any(h.position == 7 for h in state.heads) and "following a run starting at position 7" in caplog.text
+
+    site.runs[2][1].extend(140_000 - i for i in range(30))  # a long list: the poll read only the top
+    assert any("sweep found a run starting at position 7" in w for w in sweep())

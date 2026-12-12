@@ -29,6 +29,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.3.0] - 12-12.2026
+
+### Added
+- AutoScout24: the seller's phone number in the message (📞 +32483355341), added by the edit
+  after the message is out. It is in the listing page's data ("show number" only reveals it);
+  AutoScout24's own dial string keeps the trunk 0 for some numbers (+320472976230), which is
+  removed. The same page gives the creation time of every AutoScout24 listing, so the night report
+  no longer reads extra AutoScout24 pages for its speed figures. `ENRICH_PHONE=0` turns it off.
+- 2dehands views and saves ("bekeken", "bewaard") in the night report and a log line per listing
+  page looked at. They are only on the listing's page, which the night check reads anyway.
+- 2dehands views when the bot sent the listing, as a speed comparison with everyone else (a live
+  listing had 17 views 103 s after publication): the page is read right after sending for
+  `VIEWS_AT_SEND` percent of the listings (default 30), with a log line each and the spread
+  (0 / 1 / 2-4 / 5+ views) in the night report. It also gives their exact publication time.
+- `REPORT_CHAT_ID`: where the night report goes (default `ADMIN_CHAT_ID`), checked at start like
+  the other chat ids.
+- The night report lists the slowest listings (over 60 s, with links) and counts listings
+  published while the bot was restarting apart from the speed figures.
+
+### Fixed
+- From the overnight Railway log: just after 2dehands' daily reset the list is short and every
+  poll reads all of it, yet the sweep "found" a run 13 times in 20 minutes, each with a warning
+  and a dump of the last polls. Only a run the poll did not read is a warning now.
+- AutoScout24 listings that go online further down the list (approved later than they were
+  created, about one in six) were a warning each; they are expected and logged as info.
+  2dehands' daily reset ("the same answer for 3 polls") is info too.
+
 ## [6.2.0] - 10-12.2026
 
 ### Added

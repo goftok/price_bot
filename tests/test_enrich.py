@@ -3,7 +3,7 @@ import json
 import pytest
 
 from tests.conftest import FakeHttp, FakeResponse, make_listing
-from price_bot.enrich import Enricher
+from price_bot.enrich import Enricher, Enrichment
 from price_bot.enrich import otomoto as oto
 from price_bot.enrich.seller import parse_seller
 
@@ -169,4 +169,79 @@ def test_a_slow_seller_lookup_is_added_with_a_second_edit():
     assert done.wait(5)
     assert (edits[0].otomoto, edits[0].seller) == (estimate, None)  # the first edit does not wait for it
     assert (edits[1].otomoto, edits[1].seller) == (estimate, seller)  # the complete one comes last
+    enricher.close()
+
+
+# ------------------------------------------------------------------ AutoScout24: phone and creation time
+
+
+def test_autoscout24_page_gives_the_phone_and_the_creation_time():
+    from price_bot.enrich.phone import normalize, parse_offer
+
+    html = (
+        '..."createdTimestampWithOffset":"2026-12-12T03:37:30.250Z",...,"seller":{"type":"Private",'
+        '"phones":[{"phoneType":"Private","formattedNumber":"+32 (0) - 483355341","callTo":"+32483355341"},'
+        '{"phoneType":"Office","formattedNumber":"+32 (0) - 0472976230","callTo":"+320472976230"}],"dealer":{}}'
+    )
+    offer = parse_offer(html)
+    assert offer.phones == ["+32483355341", "+32472976230"]  # the site's own callTo keeps the trunk 0
+    assert offer.created_at == pytest.approx(1797046650.25)
+    assert parse_offer('"phones":[],"dealer":{}').phones == []
+    assert normalize(None, "+49 170 1234567") == "+491701234567"
+    assert normalize("12", None) is None
+
+
+def test_the_phone_goes_into_the_edit_and_the_creation_time_into_the_store(store):
+    from price_bot.enrich.phone import OfferInfo
+    from price_bot.messages import build_message
+
+    enricher = Enricher(store, otomoto=False, seller=False, phone=True, budget_s=5)
+    enricher.offers.get = lambda url: OfferInfo(["+32483355341"], 1797046650.25)
+    listing = make_listing("as-1", source="autoscout24")
+    found = enricher.enrich(listing)
+    assert found.phone == "+32483355341"
+    assert store.checks("autoscout24", ["as-1"])["as-1"]["published_at"] == pytest.approx(1797046650.25)
+    assert "📞 +32483355341" in build_message(listing, found).plain
+    assert Enrichment.from_dict(found.to_dict()).phone == "+32483355341"
+    assert enricher.enrich(make_listing("m1")).phone is None  # 2dehands: no such lookup
+    enricher.close()
+
+
+# ------------------------------------------------------------------ 2dehands: views when sent
+
+
+def test_views_are_read_right_after_sending_once_per_listing(store):
+    import time as _time
+
+    from price_bot.sources.base import ListingCheck
+    from price_bot.store import ACTIVE
+
+    enricher = Enricher(store, otomoto=False, seller=False, phone=False, views_share=1.0)
+    reads = []
+
+    def page(url):
+        reads.append(url)
+        return ListingCheck(ACTIVE, 1000.0, views=2, saves=1)
+
+    enricher._views_page.check_listing = page
+    listing = make_listing("m1")
+    enricher.views_at_send(listing, 1009.0)
+    enricher.views_at_send(listing, 1009.5)  # the same listing to a second chat: read once
+    enricher.views_at_send(make_listing("as-1", source="autoscout24"), 1009.0)  # 2dehands only
+    deadline = _time.time() + 5
+    while not store.checks("2dehands", ["m1"]) and _time.time() < deadline:
+        _time.sleep(0.01)
+    row = store.checks("2dehands", ["m1"])["m1"]
+    assert (row["send_views"], row["send_saves"], row["published_at"]) == (2, 1, 1000.0)
+    assert reads == [listing.url]
+    store.record_check("2dehands", "m1", ACTIVE, 1000.0, 2000.0, views=40, saves=3)  # the night check later
+    row = store.checks("2dehands", ["m1"])["m1"]
+    assert (row["send_views"], row["views"]) == (2, 40)  # both kept
+    enricher.close()
+
+
+def test_no_views_read_when_the_share_is_zero(store):
+    enricher = Enricher(store, otomoto=False, seller=False, phone=False, views_share=0.0)
+    assert enricher._views_page is None
+    enricher.views_at_send(make_listing("m1"), 1009.0)  # nothing happens
     enricher.close()

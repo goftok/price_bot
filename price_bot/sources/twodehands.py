@@ -364,7 +364,15 @@ class TwoDehands(Source):
             return ListingCheck(GONE)
         since = re.search(r'"since"\s*:\s*"([^"]+)"', response.text)
         reserved = re.search(r'"isReserved"\s*:\s*true', response.text)
-        return ListingCheck(RESERVED if reserved else ACTIVE, iso_time(since.group(1) if since else None))
+        # Next to "since": "stats":{"favoritedCount":0,"viewCount":48,"since":"…"} (the search has neither)
+        views = re.search(r'"viewCount"\s*:\s*(\d+)', response.text)
+        saves = re.search(r'"favoritedCount"\s*:\s*(\d+)', response.text)
+        return ListingCheck(
+            RESERVED if reserved else ACTIVE,
+            iso_time(since.group(1) if since else None),
+            views=int(views.group(1)) if views else None,
+            saves=int(saves.group(1)) if saves else None,
+        )
 
     # ------------------------------------------------------------------ requests
 
@@ -404,7 +412,7 @@ class TwoDehands(Source):
                     f"2dehands keeps answering with listings missing (offset {offset}: {page.raw_count} listing(s), "
                     f"{page.total} results, expected about {expected}); reading again on the next poll"
                 )
-            log.warning("2dehands: the same answer for %d polls (e.g. the daily reset of 'today'); believing it", polls)
+            log.info("2dehands: the same answer for %d polls (e.g. the daily reset of 'today'); believing it", polls)
         if page.total is not None:
             self._totals[key] = page.total
         return page
@@ -832,6 +840,9 @@ class TwoDehands(Source):
         page_no = state.sweep_page
         offset = page_no * PAGE_SIZE
         have = {item.id for item in poll.scan.listings}
+        # This poll read every position of the list (a short list, e.g. just after the daily reset of
+        # "today"): a run found now was read anyway, only which run is which changed.
+        whole = state.total is not None and all(p in poll.read for p in range(state.total))
         end = offset + PAGE_SIZE if state.total is None else min(offset + PAGE_SIZE, state.total)
         if all(p in poll.read for p in range(offset, end)):
             has_more = state.total is None or offset + PAGE_SIZE < state.total
@@ -847,8 +858,12 @@ class TwoDehands(Source):
             if all(abs(head.position - h.position) > HEAD_LEAD for h in state.heads) and len(state.heads) < MAX_RUNS:
                 if self._organic_before(entries, head.position) < JUMP_WINDOW and not self._confirm(poll, state, head):
                     continue
-                log.warning("2dehands: sweep found a run starting at position %d; following it", head.position)
-                self._log_trace(state)
+                if whole:
+                    log.info("2dehands: following a run starting at position %d (the whole list of %d was read)",
+                             head.position, state.total)
+                else:
+                    log.warning("2dehands: sweep found a run starting at position %d; following it", head.position)
+                    self._log_trace(state)
                 state.heads = sorted(state.heads + [head], key=lambda h: h.position)
         swept = [item for item in poll.scan.listings if item.id not in have]
         poll.scan.swept.update(item.id for item in swept)

@@ -80,6 +80,8 @@ def build_message(
         lines.append((f"📞 {active}, {seller.reviews} reviews{rating}. {listing.seller_name or ''}".rstrip(), False))
     elif listing.source == "2dehands" and listing.seller_name:
         lines.append((f"📞 {listing.seller_name}", False))  # the profile lookup comes later
+    if listing.source == "autoscout24" and enrichment.phone:
+        lines.append((f"📞 {enrichment.phone}", False))  # from the listing's page, added by the edit
 
     place = ", ".join(p for p in [" ".join(p for p in [listing.zip, listing.city] if p), listing.country] if p)
     if place:

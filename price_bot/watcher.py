@@ -248,12 +248,16 @@ class Watcher:
             result.queued += queued
             if late and queued:
                 result.late += 1
-                log.warning(
-                    "%s: %s %s was not at the top of the list, found further down (sent late)",
-                    self.name,
-                    listing.id,
-                    listing.title,
-                )
+                if self.source.late_is_normal:  # e.g. approved later than it was created: expected
+                    log.info("%s: %s %s went online further down the list; found by the full read",
+                             self.name, listing.id, listing.title)
+                else:
+                    log.warning(
+                        "%s: %s %s was not at the top of the list, found further down (sent late)",
+                        self.name,
+                        listing.id,
+                        listing.title,
+                    )
 
     def _known(self, ids) -> set[str]:
         return self.store.seen_ids(self.key, ids)

@@ -103,3 +103,29 @@ def test_the_learned_request_rate_survives_a_restart(store):
     Bot._keep_rate(bot, "autoscout24", after_restart)
     assert after_restart.per_minute == first.per_minute < 24
     assert after_restart.blocked_rate == 24
+
+
+def test_the_night_report_goes_to_report_chat_id(tmp_path, monkeypatch):
+    import threading
+
+    monkeypatch.setattr("tests.test_runner_chats.KNOWN", KNOWN | {"-1009876543210"})
+    cfg, sent = settings(
+        tmp_path, monkeypatch, CHAT_ID4="-1001867633636", CHAT_ID5="-1002574788425", ADMIN_CHAT_ID="555",
+        REPORT_CHAT_ID="-9876543210",  # without the -100 groups need: checked and corrected like the others
+    )
+    bot = Bot(cfg)
+    assert bot.report_chat_id == "-1009876543210"
+    monkeypatch.setattr(bot.nightly, "run", lambda: "🌙 Night report")
+    monkeypatch.setattr("price_bot.runner.next_run", lambda at: 0)
+    stop = threading.Event()
+    waits = []
+
+    def wait(seconds: float) -> bool:  # until 03:30, then a minute after the report: stop there
+        waits.append(seconds)
+        if len(waits) > 1:
+            stop.set()
+        return stop.is_set()
+
+    monkeypatch.setattr(stop, "wait", wait)
+    bot._nightly_loop(stop)
+    assert ("-1009876543210", "🌙 Night report") in sent and ("555", "🌙 Night report") not in sent
