@@ -63,7 +63,10 @@ class Bot:
         self.store = Store(settings.data_dir / "price_bot.sqlite3")
         self.telegram = Telegram(settings.bot_token, dry_run=settings.dry_run)
         self.alerter = Alerter(self.telegram, settings.admin_chat_id)
-        self.enricher = Enricher(self.store, otomoto=settings.enrich_otomoto, seller=settings.enrich_seller)
+        self.report_chat_id: Optional[str] = None  # checked with Telegram below
+        self.enricher = Enricher(
+            self.store, otomoto=settings.enrich_otomoto, seller=settings.enrich_seller, phone=settings.enrich_phone
+        )
         if settings.pln_per_eur and self.enricher.otomoto:
             self.enricher.otomoto._fixed_rate = settings.pln_per_eur
 
@@ -185,6 +188,8 @@ class Bot:
         if warning:
             log.warning("%s", warning)
             self.alerter.notify(f"⚠️ {warning}")
+        if self.settings.nightly_at and not (self.report_chat_id or self.alerter.admin_chat_id):
+            log.warning("No REPORT_CHAT_ID or ADMIN_CHAT_ID: the night report only goes to this log")
 
     def _check_chats(
         self, pairs: list[tuple[Subscription, SearchConfig]]
@@ -205,6 +210,8 @@ class Bot:
 
         if self.settings.admin_chat_id:
             self.alerter.admin_chat_id = check("ADMIN_CHAT_ID", self.settings.admin_chat_id)
+        if self.settings.report_chat_id:
+            self.report_chat_id = check("REPORT_CHAT_ID", self.settings.report_chat_id)
         out = []
         for sub, cfg in pairs:
             out.append((replace(sub, chat_id=check(cfg.chat_id_env, sub.chat_id)), cfg))
@@ -282,7 +289,7 @@ class Bot:
                 return
             try:
                 report = self.nightly.run()
-                send_report(self.telegram, self.alerter.admin_chat_id, report)
+                send_report(self.telegram, self.report_chat_id or self.alerter.admin_chat_id, report)
             except Exception:
                 log.exception("nightly check failed")
             stop.wait(60)  # not twice in the same minute

@@ -25,6 +25,8 @@ class ListingCheck:
 
     state: str  # store.ACTIVE, store.RESERVED or store.GONE
     published_at: Optional[float] = None  # when it was published (2dehands) or created (AutoScout24)
+    views: Optional[int] = None  # 2dehands: how often the listing was looked at ("bekeken")
+    saves: Optional[int] = None  # 2dehands: how many saved it ("bewaard")
 
 
 def iso_time(value: Optional[str]) -> Optional[float]:
@@ -82,6 +84,9 @@ class Source(ABC):
     deep_every: int = 30  # every n-th poll is deep
     baseline_pages: int = 3
     audit_pages: int = 16
+    # Listings regularly go online further down the list (AutoScout24: approved later than they
+    # were created), so finding one there is not a sign that the watcher missed it.
+    late_is_normal: bool = False
     # The watcher's current share of the site's request budget (requests per minute; it drops when
     # the site blocks), for sources that pace their slower reads by it.
     poll_budget: Optional[Callable[[], Optional[float]]] = None

@@ -60,6 +60,7 @@ EDIT_GAP_S = 3.1  # between two message edits: Telegram allows ~20 messages a mi
 # the watchers poll a little slower for the ~40 minutes it takes, when hardly anything is published.
 # With only what they left over it took over 5 hours on Railway.
 NIGHT_SHARE = 0.4
+SLOW_S = 60  # sent later than this after publication: listed in the report (the slowest few)
 # How a listing that should have reached the chat went missing, for the report.
 PROBLEMS = {
     "never_seen": "never seen by the bot",
@@ -117,6 +118,9 @@ class SearchNight:
     published_to_sent: list[float] = field(default_factory=list)
     published_to_sent_further_down: list[float] = field(default_factory=list)
     found_to_sent: list[float] = field(default_factory=list)
+    during_restart: int = 0  # published while the bot was (re)starting: sent when it was back
+    slowest: list[tuple[float, str, str]] = field(default_factory=list)  # (lag, title, url)
+    views: list[tuple[int, int, float, str, str]] = field(default_factory=list)  # views, saves, hours, title, url
     late: int = 0
     error: Optional[str] = None
 
@@ -232,7 +236,16 @@ class Nightly:
             night.checked += 1
             if listing_id not in online:  # for one in the list, the list is newer than the sample
                 states[listing_id] = result.state
-            self.store.record_check(source.name, listing_id, result.state, result.published_at, time.time())
+            checked_at = time.time()
+            self.store.record_check(
+                source.name, listing_id, result.state, result.published_at, checked_at, result.views, result.saves
+            )
+            if result.views is not None:
+                listing = json.loads(by_listing[listing_id][0]["listing_json"])
+                hours = max(0.0, now - result.published_at) / 3600 if result.published_at else 0.0
+                night.views.append((result.views, result.saves or 0, hours, listing.get("title") or listing_id, url))
+                log.info("nightly %s %s: %d views, %d saves after %.0f h: %s %s", source.name, listing_id,
+                         result.views, result.saves or 0, hours, (listing.get("title") or "")[:50], url)
 
         # Mark the messages (or take the mark off a listing that is no longer reserved).
         for listing_id, deliveries in by_listing.items():
@@ -256,6 +269,7 @@ class Nightly:
 
         # How fast: publication (2dehands) or creation (AutoScout24) -> sent, and found -> sent.
         known = self.store.checks(source.name, by_listing)
+        starts = [float(x) for x in json.loads(self.store.kv_get("starts") or "[]")]
         for listing_id, deliveries in by_listing.items():
             sent_at = min(r["sent_at"] for r in deliveries)
             row = seen.get(listing_id)
@@ -266,7 +280,15 @@ class Nightly:
             published = known.get(listing_id)
             if published and published["published_at"]:
                 lag = max(0.0, sent_at - published["published_at"])
-                (night.published_to_sent_further_down if further_down else night.published_to_sent).append(lag)
+                if any(published["published_at"] < start <= sent_at for start in starts):
+                    night.during_restart += 1  # the bot was not running: not its speed
+                elif further_down:
+                    night.published_to_sent_further_down.append(lag)
+                else:
+                    night.published_to_sent.append(lag)
+                    if lag > SLOW_S:
+                        listing = json.loads(deliveries[0]["listing_json"])
+                        night.slowest.append((lag, listing.get("title") or listing_id, listing.get("url") or ""))
 
     def _edit(self, row, state: Optional[str]) -> bool:
         if self.telegram is None:
@@ -315,6 +337,11 @@ class Nightly:
             note = "; the site shows a listing ~30 s after it is created" if search.source == "autoscout24" else ""
             out.append(f"• {what} → in the chat: {_spread(v)} ({len(v)} listings looked at{note})")
             out.append(f"   within {within}")
+            for lag, title, url in sorted(night.slowest, reverse=True)[:3]:
+                out.append(f"   – slow: {_secs(lag)} {title[:40]} {url}")
+        if night.during_restart:
+            out.append(f"• {night.during_restart} published while the bot was restarting (sent when it was back): "
+                       f"not counted above")
         if night.published_to_sent_further_down:
             late = night.published_to_sent_further_down
             if search.source == "autoscout24":  # created long before they went online: not the bot's speed
@@ -343,6 +370,15 @@ class Nightly:
                 out.append(f"   – {why}: €{problem.price} {problem.title[:40]} {problem.url}")
             if len(result.problems) > 10:
                 out.append(f"   – … and {len(result.problems) - 10} more")
+        if night.views:
+            views = sorted(v[0] for v in night.views)
+            hours = statistics.median(v[2] for v in night.views)
+            saved = sum(1 for v in night.views if v[1]) / len(night.views) * 100
+            p90 = views[min(len(views) - 1, int(0.9 * len(views)))]
+            out.append(f"• Views ({len(views)} listings looked at, online {hours:.0f} h on median): median "
+                       f"{statistics.median(views):.0f}, 90% up to {p90}; saved by someone: {saved:.0f}%")
+            for v, saves, h, title, url in sorted(night.views, reverse=True)[:3]:
+                out.append(f"   – {v} views, {saves} saves in {h:.0f} h: {title[:40]} {url}")
         if night.listings:
             out.append(f"• No longer online: {night.gone} of {night.listings} sent "
                        f"({night.gone / night.listings * 100:.0f}%), reserved: {night.reserved}; "
@@ -447,7 +483,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     report = nightly.run(edit=not args.no_edit)
     print(report)
     if not args.no_send:
-        send_report(telegram, settings.admin_chat_id, report)
+        send_report(telegram, settings.report_chat_id or settings.admin_chat_id, report)
     return 0
 
 

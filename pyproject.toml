@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "price-bot"
-version = "6.2.0"
+version = "6.3.0"
 description = "Telegram sniper for new car listings on 2dehands.be and AutoScout24"
 authors = ["Ilya Dashkevich <94009854+goftok@users.noreply.github.com>"]
 readme = "README.md"

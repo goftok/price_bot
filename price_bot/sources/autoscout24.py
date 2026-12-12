@@ -154,6 +154,7 @@ class AutoScout24(Source):
     min_pages = 1
     max_pages = 10
     audit_pages = 10  # of AUDIT_PAGE_SIZE: the whole list (~1100 listings up to €30k a day)
+    late_is_normal = True
     full_read_every_s = 20.0  # the whole list, for listings that go online further down
 
     def __init__(self, http):

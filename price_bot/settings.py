@@ -57,6 +57,7 @@ class Settings:
     bot_token: Optional[str]
     configs: str
     admin_chat_id: Optional[str]
+    report_chat_id: Optional[str]  # the night report (default: ADMIN_CHAT_ID)
     data_dir: Path
     dry_run: bool
     log_level: str
@@ -70,6 +71,7 @@ class Settings:
     nightly_rate: float  # requests per minute per site for the nightly check
     enrich_otomoto: bool
     enrich_seller: bool
+    enrich_phone: bool  # AutoScout24: the seller's number from the listing's page
     audit_interval_min: float
     catchup_window_min: float
     pln_per_eur: Optional[float]
@@ -87,6 +89,7 @@ class Settings:
             bot_token=_env("BOT_TOKEN"),
             configs=_env("CONFIG_TO_USE", "all") or "all",
             admin_chat_id=_env("ADMIN_CHAT_ID"),
+            report_chat_id=_env("REPORT_CHAT_ID"),
             # A Railway volume says where it is mounted: used when DATA_DIR is not set.
             data_dir=Path(_env("DATA_DIR") or _env("RAILWAY_VOLUME_MOUNT_PATH") or "data"),
             dry_run=_bool("DRY_RUN", False),
@@ -103,6 +106,7 @@ class Settings:
             nightly_rate=_float("NIGHTLY_RATE", 10.0),
             enrich_otomoto=_bool("ENRICH_OTOMOTO", True),
             enrich_seller=_bool("ENRICH_SELLER", True),
+            enrich_phone=_bool("ENRICH_PHONE", True),
             audit_interval_min=_float("AUDIT_INTERVAL_MIN", 60.0),
             catchup_window_min=_float("CATCHUP_WINDOW_MIN", 180.0),
             pln_per_eur=float(pln) if pln else None,

@@ -38,6 +38,24 @@ def test_2dehands_listing_states():
     assert TwoDehands(page(410, "Dit zoekertje is helaas verlopen")).check_listing("u") == ListingCheck(GONE)
 
 
+def test_2dehands_views_and_saves_come_with_the_page():
+    stats = '"stats":{"favoritedCount":2,"viewCount":48,"since":"2026-12-12T00:11:44Z"},"isReserved":false'
+    check = TwoDehands(page(200, stats)).check_listing("u")
+    assert (check.views, check.saves) == (48, 2)
+
+
+def test_the_report_has_the_views(store):
+    site, telegram, nightly = setup_night(store, sample=10)
+    site.listings = [make_listing(i, n) for n, i in [(4, "m4"), (3, "m3"), (2, "m2"), (1, "m1")]]
+    site.pages = {i: ListingCheck(ACTIVE, NOW - 3600 * 10, views=v, saves=s)
+                  for i, v, s in [("m1", 10, 0), ("m2", 40, 1), ("m3", 300, 9), ("m4", 25, 0)]}
+    report = nightly.run(now=NOW)
+    assert "Views (4 listings looked at, online 10 h on median): median 32, 90% up to 300; saved by someone: 50%" \
+        in report
+    assert "– 300 views, 9 saves in 10 h: Car m3 https://site/m3" in report
+    assert store.checks("fake", ["m3"])["m3"]["views"] == 300
+
+
 def test_autoscout24_listing_states():
     online = '"status":"Active",..."createdTimestampWithOffset":"2026-12-04T13:03:59.965Z"'
     check = AutoScout24(page(200, online)).check_listing("u")
@@ -156,6 +174,20 @@ def test_publication_times_give_the_speed(store):
     site.looked_at.clear()
     nightly.run(now=NOW + 600)
     assert site.looked_at == []  # publication times are known now
+
+
+def test_listings_published_during_a_restart_are_apart_and_the_slowest_are_listed(store):
+    from price_bot.nightly import note_start
+
+    site, telegram, nightly = setup_night(store, sample=10)
+    site.listings = [make_listing(i, n) for n, i in [(4, "m4"), (3, "m3"), (2, "m2"), (1, "m1")]]
+    sent = {r["listing_id"]: r["sent_at"] for r in store.sent_since(0)}
+    site.pages = {i: ListingCheck(ACTIVE, sent[i] - lag) for i, lag in zip(sent, [8, 12, 95, 400])}
+    note_start(store, sent["m4"] - 0.5)  # m4 was published before the bot (re)started, sent after it
+    report = nightly.run(now=NOW)
+    assert "(3 listings looked at)" in report
+    assert "1 published while the bot was restarting (sent when it was back): not counted above" in report
+    assert "– slow: 95 s Car m3 https://site/m3" in report and "Car m4" not in report
 
 
 def test_a_block_stops_the_page_checks_for_the_night(store):

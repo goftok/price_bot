@@ -3,7 +3,7 @@ import json
 import pytest
 
 from tests.conftest import FakeHttp, FakeResponse, make_listing
-from price_bot.enrich import Enricher
+from price_bot.enrich import Enricher, Enrichment
 from price_bot.enrich import otomoto as oto
 from price_bot.enrich.seller import parse_seller
 
@@ -169,4 +169,39 @@ def test_a_slow_seller_lookup_is_added_with_a_second_edit():
     assert done.wait(5)
     assert (edits[0].otomoto, edits[0].seller) == (estimate, None)  # the first edit does not wait for it
     assert (edits[1].otomoto, edits[1].seller) == (estimate, seller)  # the complete one comes last
+    enricher.close()
+
+
+# ------------------------------------------------------------------ AutoScout24: phone and creation time
+
+
+def test_autoscout24_page_gives_the_phone_and_the_creation_time():
+    from price_bot.enrich.phone import normalize, parse_offer
+
+    html = (
+        '..."createdTimestampWithOffset":"2026-12-12T03:37:30.250Z",...,"seller":{"type":"Private",'
+        '"phones":[{"phoneType":"Private","formattedNumber":"+32 (0) - 483355341","callTo":"+32483355341"},'
+        '{"phoneType":"Office","formattedNumber":"+32 (0) - 0472976230","callTo":"+320472976230"}],"dealer":{}}'
+    )
+    offer = parse_offer(html)
+    assert offer.phones == ["+32483355341", "+32472976230"]  # the site's own callTo keeps the trunk 0
+    assert offer.created_at == pytest.approx(1797046650.25)
+    assert parse_offer('"phones":[],"dealer":{}').phones == []
+    assert normalize(None, "+49 170 1234567") == "+491701234567"
+    assert normalize("12", None) is None
+
+
+def test_the_phone_goes_into_the_edit_and_the_creation_time_into_the_store(store):
+    from price_bot.enrich.phone import OfferInfo
+    from price_bot.messages import build_message
+
+    enricher = Enricher(store, otomoto=False, seller=False, phone=True, budget_s=5)
+    enricher.offers.get = lambda url: OfferInfo(["+32483355341"], 1797046650.25)
+    listing = make_listing("as-1", source="autoscout24")
+    found = enricher.enrich(listing)
+    assert found.phone == "+32483355341"
+    assert store.checks("autoscout24", ["as-1"])["as-1"]["published_at"] == pytest.approx(1797046650.25)
+    assert "📞 +32483355341" in build_message(listing, found).plain
+    assert Enrichment.from_dict(found.to_dict()).phone == "+32483355341"
+    assert enricher.enrich(make_listing("m1")).phone is None  # 2dehands: no such lookup
     enricher.close()
