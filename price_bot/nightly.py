@@ -121,6 +121,8 @@ class SearchNight:
     during_restart: int = 0  # published while the bot was (re)starting: sent when it was back
     slowest: list[tuple[float, str, str]] = field(default_factory=list)  # (lag, title, url)
     views: list[tuple[int, int, float, str, str]] = field(default_factory=list)  # views, saves, hours, title, url
+    # 2dehands: views when the bot sent it, (views, seconds from publication to that read, title, url)
+    send_views: list[tuple[int, Optional[float], str, str]] = field(default_factory=list)
     late: int = 0
     error: Optional[str] = None
 
@@ -272,6 +274,13 @@ class Nightly:
         starts = [float(x) for x in json.loads(self.store.kv_get("starts") or "[]")]
         for listing_id, deliveries in by_listing.items():
             sent_at = min(r["sent_at"] for r in deliveries)
+            check = known.get(listing_id)
+            if check is not None and check["send_views"] is not None:
+                listing = json.loads(deliveries[0]["listing_json"])
+                after = check["send_read_at"] - check["published_at"] if check["published_at"] else None
+                night.send_views.append(
+                    (check["send_views"], after, listing.get("title") or listing_id, listing.get("url") or "")
+                )
             row = seen.get(listing_id)
             further_down = bool(row and LATE_KEY in (row["detail"] or ""))
             night.late += further_down
@@ -339,6 +348,20 @@ class Nightly:
             out.append(f"   within {within}")
             for lag, title, url in sorted(night.slowest, reverse=True)[:3]:
                 out.append(f"   – slow: {_secs(lag)} {title[:40]} {url}")
+        if night.send_views:
+            counts = [v[0] for v in night.send_views]
+            share = {label: sum(1 for c in counts if test(c)) / len(counts) * 100 for label, test in
+                     (("0", lambda c: c == 0), ("1", lambda c: c == 1), ("2-4", lambda c: 2 <= c <= 4),
+                      ("5+", lambda c: c >= 5))}
+            afters = [v[1] for v in night.send_views if v[1] is not None]
+            when = f"; read {statistics.median(afters):.0f} s after publication on median" if afters else ""
+            out.append(f"• Views when we sent it ({len(counts)} listings{when}): "
+                       + " · ".join(f"{k} views {v:.0f}%" for k, v in share.items())
+                       + f"; median {statistics.median(counts):.0f}, mean {statistics.mean(counts):.1f}")
+            for views, after, title, url in sorted(night.send_views, key=lambda v: -v[0])[:3]:
+                if views >= 5:
+                    at = f" {_secs(after)} after publication" if after is not None else ""
+                    out.append(f"   – {views} views already{at}: {title[:40]} {url}")
         if night.during_restart:
             out.append(f"• {night.during_restart} published while the bot was restarting (sent when it was back): "
                        f"not counted above")

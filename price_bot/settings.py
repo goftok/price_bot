@@ -72,6 +72,7 @@ class Settings:
     enrich_otomoto: bool
     enrich_seller: bool
     enrich_phone: bool  # AutoScout24: the seller's number from the listing's page
+    views_at_send: float  # percent of the 2dehands listings whose views are read right after sending
     audit_interval_min: float
     catchup_window_min: float
     pln_per_eur: Optional[float]
@@ -107,6 +108,7 @@ class Settings:
             enrich_otomoto=_bool("ENRICH_OTOMOTO", True),
             enrich_seller=_bool("ENRICH_SELLER", True),
             enrich_phone=_bool("ENRICH_PHONE", True),
+            views_at_send=min(100.0, max(0.0, _float("VIEWS_AT_SEND", 30.0))),
             audit_interval_min=_float("AUDIT_INTERVAL_MIN", 60.0),
             catchup_window_min=_float("CATCHUP_WINDOW_MIN", 180.0),
             pln_per_eur=float(pln) if pln else None,

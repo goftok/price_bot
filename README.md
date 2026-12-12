@@ -102,6 +102,7 @@ poetry run python main.py
 | `CATCHUP_WINDOW_MIN` | `180` | after longer downtime the bot re-baselines instead of sending a backlog |
 | `ENRICH_OTOMOTO` / `ENRICH_SELLER` | `1` | otomoto price comparison / 2dehands seller info |
 | `ENRICH_PHONE` | `1` | AutoScout24: the seller's phone number, added to the message |
+| `VIEWS_AT_SEND` | `30` | % of the 2dehands listings whose views are read right after sending (100 = all; each is a request) |
 | `PLN_PER_EUR` | live NBP rate | fixed exchange rate override |
 | `LOG_LEVEL` | `INFO` | |
 
@@ -180,6 +181,13 @@ set). Per site:
   what was sent, e.g. `✅ cars_2dehands_4: 412/412 of the matching listings online since yesterday
   delivered (100.0%)`. Each one that was lost is listed with its link and why ("never seen by the
   bot", "sending failed (…)", …), for debugging.
+* **Views when we sent it** (2dehands): how many people had already opened the listing when the
+  bot's message went out, e.g. `0 views 64% · 1 views 18% · 2-4 views 14% · 5+ views 4%`: the
+  speed compared with everyone else (a listing can have 15-20 views within 2-3 minutes). The page
+  is read right after sending for `VIEWS_AT_SEND` percent of the listings (default 30: each read is
+  a request from the polling budget; 100 measures every listing). Each read gets a log line, e.g.
+  `2dehands m2476190864: 0 views, 0 saves when sent (9 s after publication; page read 0.6 s after
+  sending)`. The bot's own page reads were not counted as views in a live test.
 * **Views** (2dehands): how often the listings were looked at ("bekeken") and saved ("bewaard"),
   from the same pages (the search results don't have it), with the most viewed ones. Every page
   looked at also gets a log line, e.g. `nightly 2dehands m2476122866: 49 views, 0 saves after 9 h`.

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import random
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -51,10 +53,27 @@ class Enricher:
     """
 
     def __init__(
-        self, store=None, otomoto: bool = True, seller: bool = True, phone: bool = True, budget_s: float = 20.0
+        self,
+        store=None,
+        otomoto: bool = True,
+        seller: bool = True,
+        phone: bool = True,
+        budget_s: float = 20.0,
+        views_share: float = 0.0,
     ):
         self.budget_s = budget_s
         self.store = store
+        # 2dehands: the listing's page right after it was sent, for a share of the listings: how often
+        # it had been looked at before the bot's message (a speed comparison). Normal priority: the
+        # read must come right away, or the count includes the views since.
+        self.views_share = views_share
+        self._views_page = None
+        if views_share > 0:
+            from price_bot.sources.twodehands import TwoDehands
+
+            self._views_page = TwoDehands(HttpClient(timeout=(4, 8), retries=0))
+        self._views_seen: dict[str, float] = {}
+        self._views_lock = threading.Lock()
         self.otomoto = (
             Otomoto(HttpClient(timeout=(4, 8), retries=1, backoff=1, min_interval=0.15), store) if otomoto else None
         )
@@ -95,6 +114,33 @@ class Enricher:
             return
         log.info("%s lookup for %s arrived after %.0fs; adding it", name, listing.id, took)
         self._jobs.submit(self._safe, then, replace(result, **{name: value}))
+
+    def views_at_send(self, listing: Listing, sent_at: float) -> None:
+        """For a share of the 2dehands listings: read the page now and keep its view count."""
+        if self._views_page is None or listing.source != "2dehands" or not listing.url:
+            return
+        with self._views_lock:
+            if listing.id in self._views_seen:  # sent to a second chat
+                return
+            if len(self._views_seen) > 5000:
+                self._views_seen.clear()
+            self._views_seen[listing.id] = sent_at
+        if random.random() >= self.views_share:
+            return
+        self._pool.submit(self._safe, self._read_views, listing, sent_at)
+
+    def _read_views(self, listing: Listing, sent_at: float) -> None:
+        assert self._views_page is not None
+        page = self._views_page.check_listing(listing.url)
+        read_at = time.time()
+        if page.views is None:
+            return
+        if self.store is not None:
+            self.store.record_send_views(listing.source, listing.id, page.views, page.saves or 0, page.published_at,
+                                         read_at)
+        after = f"{sent_at - page.published_at:.0f} s after publication" if page.published_at else "?"
+        log.info("2dehands %s: %d views, %d saves when sent (%s; page read %.1f s after sending)", listing.id,
+                 page.views, page.saves or 0, after, read_at - sent_at)
 
     def warm_up(self) -> None:
         """Load reference data up front so the first listing is not slower."""

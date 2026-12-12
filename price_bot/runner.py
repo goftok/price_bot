@@ -65,7 +65,11 @@ class Bot:
         self.alerter = Alerter(self.telegram, settings.admin_chat_id)
         self.report_chat_id: Optional[str] = None  # checked with Telegram below
         self.enricher = Enricher(
-            self.store, otomoto=settings.enrich_otomoto, seller=settings.enrich_seller, phone=settings.enrich_phone
+            self.store,
+            otomoto=settings.enrich_otomoto,
+            seller=settings.enrich_seller,
+            phone=settings.enrich_phone,
+            views_share=settings.views_at_send / 100,
         )
         if settings.pln_per_eur and self.enricher.otomoto:
             self.enricher.otomoto._fixed_rate = settings.pln_per_eur

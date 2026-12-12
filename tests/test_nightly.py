@@ -259,3 +259,15 @@ def test_in_the_bot_the_night_check_takes_a_share_of_the_site_s_rate(store):
     assert nightly._source("2dehands").http.min_interval == pytest.approx(6.0)  # at most NIGHTLY_RATE
     alone = Nightly(store, {}, None, rate_per_min=5)  # the CLI next to the bot: slow, with what is left
     assert alone._source("2dehands").http.reserve > 0
+
+
+def test_the_report_has_the_views_when_sent(store):
+    site, telegram, nightly = setup_night(store)
+    sent = {r["listing_id"]: r["sent_at"] for r in store.sent_since(0)}
+    for listing_id, views in zip(sent, [0, 0, 1, 7]):
+        store.record_send_views("fake", listing_id, views, 0, sent[listing_id] - 9, sent[listing_id] + 1)
+    site.listings = [make_listing(i, n) for n, i in [(4, "m4"), (3, "m3"), (2, "m2"), (1, "m1")]]
+    report = nightly.run(now=NOW)
+    assert ("Views when we sent it (4 listings; read 10 s after publication on median): "
+            "0 views 50% · 1 views 25% · 2-4 views 0% · 5+ views 25%; median 0, mean 2.0") in report
+    assert "– 7 views already 10 s after publication: Car m4 https://site/m4" in report

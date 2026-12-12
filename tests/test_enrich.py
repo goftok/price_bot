@@ -205,3 +205,43 @@ def test_the_phone_goes_into_the_edit_and_the_creation_time_into_the_store(store
     assert Enrichment.from_dict(found.to_dict()).phone == "+32483355341"
     assert enricher.enrich(make_listing("m1")).phone is None  # 2dehands: no such lookup
     enricher.close()
+
+
+# ------------------------------------------------------------------ 2dehands: views when sent
+
+
+def test_views_are_read_right_after_sending_once_per_listing(store):
+    import time as _time
+
+    from price_bot.sources.base import ListingCheck
+    from price_bot.store import ACTIVE
+
+    enricher = Enricher(store, otomoto=False, seller=False, phone=False, views_share=1.0)
+    reads = []
+
+    def page(url):
+        reads.append(url)
+        return ListingCheck(ACTIVE, 1000.0, views=2, saves=1)
+
+    enricher._views_page.check_listing = page
+    listing = make_listing("m1")
+    enricher.views_at_send(listing, 1009.0)
+    enricher.views_at_send(listing, 1009.5)  # the same listing to a second chat: read once
+    enricher.views_at_send(make_listing("as-1", source="autoscout24"), 1009.0)  # 2dehands only
+    deadline = _time.time() + 5
+    while not store.checks("2dehands", ["m1"]) and _time.time() < deadline:
+        _time.sleep(0.01)
+    row = store.checks("2dehands", ["m1"])["m1"]
+    assert (row["send_views"], row["send_saves"], row["published_at"]) == (2, 1, 1000.0)
+    assert reads == [listing.url]
+    store.record_check("2dehands", "m1", ACTIVE, 1000.0, 2000.0, views=40, saves=3)  # the night check later
+    row = store.checks("2dehands", ["m1"])["m1"]
+    assert (row["send_views"], row["views"]) == (2, 40)  # both kept
+    enricher.close()
+
+
+def test_no_views_read_when_the_share_is_zero(store):
+    enricher = Enricher(store, otomoto=False, seller=False, phone=False, views_share=0.0)
+    assert enricher._views_page is None
+    enricher.views_at_send(make_listing("m1"), 1009.0)  # nothing happens
+    enricher.close()

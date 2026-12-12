@@ -39,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   no longer reads extra AutoScout24 pages for its speed figures. `ENRICH_PHONE=0` turns it off.
 - 2dehands views and saves ("bekeken", "bewaard") in the night report and a log line per listing
   page looked at. They are only on the listing's page, which the night check reads anyway.
+- 2dehands views when the bot sent the listing, as a speed comparison with everyone else (a live
+  listing had 17 views 103 s after publication): the page is read right after sending for
+  `VIEWS_AT_SEND` percent of the listings (default 30), with a log line each and the spread
+  (0 / 1 / 2-4 / 5+ views) in the night report. It also gives their exact publication time.
 - `REPORT_CHAT_ID`: where the night report goes (default `ADMIN_CHAT_ID`), checked at start like
   the other chat ids.
 - The night report lists the slowest listings (over 60 s, with links) and counts listings
