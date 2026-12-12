@@ -581,3 +581,29 @@ def test_a_short_list_read_whole_raises_no_sweep_warning(store, caplog):
 
     site.runs[2][1].extend(140_000 - i for i in range(30))  # a long list: the poll read only the top
     assert any("sweep found a run starting at position 7" in w for w in sweep())
+
+
+def test_a_quiet_run_is_read_every_third_poll_and_still_found(store, caplog):
+    # Live: 19 of 20 new listings came in the main run, 1 in the small run on top.
+    from price_bot.sources.twodehands import QUIET_EVERY
+
+    site = make_site()
+    watcher, source = setup(store, site)
+    caplog.set_level(logging.INFO)
+    number = 300_000
+    for n in range(30):  # new listings in run B only
+        number += 1
+        site.publish(1, number)
+        poll(watcher, now=2000 + n * 5)
+    assert "reading it every 3rd poll" in caplog.text
+    before = len(site.requests)
+    for n in range(6):
+        number += 1
+        site.publish(1, number)
+        poll(watcher, now=3000 + n * 5)
+    assert len(site.requests) - before <= 6 + 6 // QUIET_EVERY  # run B every poll, run A every 3rd
+    site.publish(0, 250_000)  # now one in the quiet run on top
+    for n in range(QUIET_EVERY):
+        poll(watcher, now=4000 + n * 5)
+    rows = store.seen_rows("k")
+    assert "m250000" in rows and LATE_KEY not in (rows["m250000"]["detail"] or "")

@@ -17,7 +17,9 @@ comparison against **otomoto.pl** (Poland).
 ```
 
 * **Fast.** Each site's request budget is used for polling as often as it allows (2dehands about
-  every 6–7 s, AutoScout24 about every 6 s, the whole AutoScout24 list every 20 s). A new listing
+  every 4–6 s, AutoScout24 about every 6 s, the whole AutoScout24 list every 20 s). A 2dehands run
+  that brings few of the new listings (the small one on top: about 1 in 20) is read every 3rd poll
+  only, so the main run is read more often. A new listing
   is sent the moment it is found; the Otomoto price comparison, the 2dehands seller info and the
   AutoScout24 seller's phone number are looked up afterwards and added to the message by editing
   it (what takes longer than 20 s comes with a second edit).
