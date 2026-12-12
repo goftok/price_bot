@@ -29,6 +29,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.4.0] - 12-12.2026
+
+### Changed
+- 2dehands polls cost fewer requests, so the busy part of the list is read more often. Live, 19 of
+  20 new listings came in the main run and 1 in the small run on top, yet every poll read both. A
+  run that brings under 20% of the new listings lately is read every 3rd poll (every run on the
+  deep polls and until 10 new listings were counted); what it gets meanwhile is found on its next
+  read, at most two polls later, and not counted as late. Simulated days: 2.77 requests per poll
+  instead of 3.75, nothing lost. Live 2.3 → about 1.6: the main run every ~4 s instead of ~6 s.
+
 ## [6.3.0] - 12-12.2026
 
 ### Added

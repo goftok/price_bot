@@ -72,6 +72,12 @@ JUMP_WINDOW = 2
 ANCHORS = 5  # newest listings remembered per run, to find it again
 LOOKAHEAD = 5  # older listings in a row that may sit among a run's newest (went online late)
 BOUNDARY_RECHECK = 10  # polls before the end of the run above is looked at again (runs without a block)
+# A run that brings few of the new listings (live: the small run on top got 1 of 20, the main run 19)
+# is read every QUIET_EVERY polls only: polls cost fewer requests, so the busy run is read more often.
+QUIET_SHARE = 0.2  # less than this share of the new listings counted lately ...
+QUIET_EVERY = 3  # ... and the run is read every 3rd poll
+QUIET_MIN = 10.0  # not before this many new listings were counted (all runs every poll until then)
+ACTIVITY_DECAY = 0.99  # per poll: new listings counted over roughly the last 100 polls
 HEAD_LEAD = 3  # positions read in front of where a run is expected (deleted listings move it up)
 WINDOW_NEED = 16  # positions read around a run head per poll
 WINDOW_STEP = 20  # positions per extra request
@@ -231,6 +237,9 @@ class RunHead:
     # look further again while nothing new comes in between.
     boundary: Optional[tuple[str, Optional[str], int]] = None  # (listing, first above it, poll checked)
     last: str = ""  # how the last poll found it, for the trace
+    activity: float = 0.0  # new listings lately (decaying), to read quiet runs less often
+    read_at_poll: int = 0  # the poll that last read it
+    quiet: bool = False  # read every QUIET_EVERY polls
 
 
 def _organic(item: Listing) -> bool:
@@ -289,6 +298,7 @@ class _Poll:
     where: dict[str, list[int]] = field(default_factory=dict)
     requests: int = 0
     reads: list[tuple[int, int, int]] = field(default_factory=list)  # (offset, limit, listings) per request
+    quiet: list[tuple[int, int]] = field(default_factory=list)  # [lo, hi) of the runs left out of this poll
     _known: dict[str, bool] = field(default_factory=dict)
 
     def add(self, page: Page) -> None:
@@ -600,14 +610,46 @@ class TwoDehands(Source):
             ", ".join(f"{h.position} (after {h.promoted_before} promoted)" for h in state.heads) or "-",
         )
 
+    def _quiet_runs(self, state: _State, deep: bool) -> set[int]:
+        """The runs (by index) to leave out of this poll: they bring few of the new listings."""
+        heads = state.heads
+        total = sum(h.activity for h in heads)
+        busiest = max(range(len(heads)), key=lambda i: heads[i].activity) if heads else -1
+        quiet = set()
+        for i, head in enumerate(heads):
+            is_quiet = len(heads) > 1 and i != busiest and total >= QUIET_MIN and head.activity < QUIET_SHARE * total
+            if is_quiet != head.quiet:
+                head.quiet = is_quiet
+                log.info(
+                    "2dehands: the run at position %d brings %s of the new listings lately; reading it %s",
+                    head.position,
+                    f"{head.activity / total:.0%}" if total else "none",
+                    f"every {QUIET_EVERY}rd poll" if is_quiet else "every poll",
+                )
+            if is_quiet and not deep and state.polls % QUIET_EVERY:
+                quiet.add(i)
+        return quiet
+
     def _follow_heads(self, poll: _Poll, state: _State, *, deep: bool) -> None:
         read_promoted = state.polls % self.promoted_every == 0
-        self._prefetch(poll, state)
+        skip = self._quiet_runs(state, deep)
+        self._prefetch(poll, state, skip)
         lower, shift = 0, 0
         kept: list[RunHead] = []
-        for head in state.heads:
+        for index, head in enumerate(state.heads):
             above = {listing_id for listing_id, _ in kept[-1].anchors} if kept else set()
+            if index in skip:  # read on a later poll; what it got meanwhile is found then
+                head.last = "not read (quiet)"
+                following = state.heads[index + 1].position if index + 1 < len(state.heads) else None
+                lo = max(lower, head.position - HEAD_LEAD)
+                poll.quiet.append((lo, following if following is not None else lo + WINDOW_NEED))
+                kept.append(head)
+                lower = head.position + 1
+                continue
+            before = shift
             shift = self._follow(poll, state, head, lower, shift, above, deep=deep, read_promoted=read_promoted)
+            head.activity = head.activity * ACTIVITY_DECAY ** (state.polls - head.read_at_poll) + max(0, shift - before)
+            head.read_at_poll = state.polls
             if state.rolled_over:
                 raise TrackingLost(f"'today' rolled over ({state.total} results left)")
             if kept and head.position <= kept[-1].position:
@@ -617,13 +659,13 @@ class TwoDehands(Source):
             lower = head.position + 1
         state.heads = kept
 
-    def _prefetch(self, poll: _Poll, state: _State) -> None:
+    def _prefetch(self, poll: _Poll, state: _State, skip: frozenset[int] | set[int] = frozenset()) -> None:
         """Read where every run's newest listing should be, all at once: one round trip, not one
         per run. (Usually enough; if a run moved further, following it reads more.)"""
         windows, lower = [], 0
-        for head in state.heads:
+        for index, head in enumerate(state.heads):
             window = window_for(max(lower, head.position - HEAD_LEAD), WINDOW_NEED)  # the window _follow reads
-            if window not in windows:
+            if window not in windows and index not in skip:
                 windows.append(window)
             lower = head.position + 1
         if len(windows) < 2:
@@ -866,6 +908,11 @@ class TwoDehands(Source):
                     self._log_trace(state)
                 state.heads = sorted(state.heads + [head], key=lambda h: h.position)
         swept = [item for item in poll.scan.listings if item.id not in have]
+        # At the top of a run this poll left out (quiet): its own next read would have found it.
+        swept = [
+            item for item in swept
+            if not any(lo <= (poll.position_of(item.id, 0) or -1) < hi for lo, hi in poll.quiet)
+        ]
         poll.scan.swept.update(item.id for item in swept)
         # Listings older than the first survey were online before (the survey reads the first pages
         # only): not missed.
