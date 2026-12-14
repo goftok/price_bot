@@ -12,7 +12,7 @@ from price_bot.textutil import escape, haversine_km, tg_len, truncate
 CAPTION_LIMIT = 1000
 VERSION_TAG = "v6"
 
-SOURCE_LABELS = {"2dehands": "2dehands", "autoscout24": "Autoscout24"}
+SOURCE_LABELS = {"2dehands": "2dehands", "autoscout24": "Autoscout24", "facebook": "Facebook"}
 PRICE_TYPES = {
     "MIN_BID": "bieden vanaf",
     "FAST_BID": "bieden",

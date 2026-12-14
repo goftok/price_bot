@@ -36,6 +36,8 @@ def test_chat_ids_without_the_prefix_are_corrected_and_reported(tmp_path, monkey
         "cars_autoscout24_2": "-1002574788425",
         "cars_2dehands_4": "-1001867633636",
         "cars_2dehands_5": "-1002574788425",
+        "cars_facebook_1": "-1001867633636",
+        "cars_facebook_2": "-1002574788425",
     }
     assert sorted(s.chat_id for s in bot.senders) == ["-1001867633636", "-1002574788425"]
     ((admin, text),) = sent
@@ -64,7 +66,11 @@ def test_configs_on_the_same_site_and_query_share_one_watcher(tmp_path, monkeypa
     cfg, _ = settings(tmp_path, monkeypatch, CHAT_ID4="-1001867633636", CHAT_ID5="-1002574788425")
     bot = Bot(cfg)
     groups = sorted(sorted(s.name for s in w.subscriptions) for w in bot.watchers)
-    assert groups == [["cars_2dehands_4", "cars_2dehands_5"], ["cars_autoscout24_1", "cars_autoscout24_2"]]
+    assert groups == [
+        ["cars_2dehands_4", "cars_2dehands_5"],
+        ["cars_autoscout24_1", "cars_autoscout24_2"],
+        ["cars_facebook_1", "cars_facebook_2"],
+    ]
     autoscout = next(w for w in bot.watchers if w.source.name == "autoscout24")
     assert autoscout.query.get("priceto") == "15000" and "pricefrom" not in autoscout.query
 

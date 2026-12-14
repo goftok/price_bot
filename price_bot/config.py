@@ -35,6 +35,15 @@ TWODEHANDS_QUERY = {
     "sortOrder": "DECREASING",
 }
 
+# facebook.com/marketplace — Belgium, vehicles, newest first, private + dealer.
+# Requires FB_COOKIES (session cookies from a logged-in browser).
+FACEBOOK_QUERY: dict[str, object] = {
+    "latitude": 50.85,
+    "longitude": 4.35,
+    "radius_km": 100,
+    "sort_by": "CREATION_TIME_DESCEND",
+}
+
 SEARCHES: list[SearchConfig] = [
     SearchConfig(
         name="cars_autoscout24_1",
@@ -63,6 +72,22 @@ SEARCHES: list[SearchConfig] = [
         source="2dehands",
         chat_id_env="CHAT_ID5",
         query=TWODEHANDS_QUERY,
+        filters=Filters(min_price=10000, max_price=15000),
+        distance_label=HERENT,
+    ),
+    SearchConfig(
+        name="cars_facebook_1",
+        source="facebook",
+        chat_id_env="CHAT_ID4",
+        query=FACEBOOK_QUERY,
+        filters=Filters(max_price=10000),
+        distance_label=HERENT,
+    ),
+    SearchConfig(
+        name="cars_facebook_2",
+        source="facebook",
+        chat_id_env="CHAT_ID5",
+        query=FACEBOOK_QUERY,
         filters=Filters(min_price=10000, max_price=15000),
         distance_label=HERENT,
     ),

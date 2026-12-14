@@ -136,7 +136,7 @@ class SearchConfig:
     """One sniper: a search on a site, the filters applied to it and the chat that gets the results."""
 
     name: str
-    source: str  # "2dehands" | "autoscout24"
+    source: str  # "2dehands" | "autoscout24" | "facebook"
     chat_id_env: str  # environment variable holding the Telegram chat id
     query: dict[str, Any]
     filters: Filters = field(default_factory=Filters)

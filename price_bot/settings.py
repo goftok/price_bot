@@ -63,8 +63,12 @@ class Settings:
     log_level: str
     poll_interval_2dehands: float
     poll_interval_autoscout24: float
+    poll_interval_facebook: float
     rate_limit_2dehands: float
     rate_limit_autoscout24: float
+    rate_limit_facebook: float
+    fb_cookies: Optional[str]
+    fb_doc_id: Optional[str]
     speed: float  # percent of the fastest polling (SPEED=50: half the requests)
     nightly_at: Optional[str]  # "03:30" Brussels time; None: no nightly check
     nightly_sample: int  # listings per site whose page is read for the publication time
@@ -97,10 +101,15 @@ class Settings:
             log_level=(_env("LOG_LEVEL", "INFO") or "INFO").upper(),
             poll_interval_2dehands=_float("POLL_INTERVAL_2DEHANDS", 1.0),
             poll_interval_autoscout24=_float("POLL_INTERVAL_AUTOSCOUT24", 1.0),
+            poll_interval_facebook=_float("POLL_INTERVAL_FACEBOOK", 8.0),
             # 2dehands blocks an address above ~140 requests in 5 minutes; AutoScout24 after ~145 at 1/s,
             # then more strictly for a while (23/min ran 13 hours without a 429). Measured December 2026.
+            # Facebook blocks much more aggressively: 10 requests/min is a safe default.
             rate_limit_2dehands=_float("RATE_LIMIT_2DEHANDS", 26.0),
             rate_limit_autoscout24=_float("RATE_LIMIT_AUTOSCOUT24", 24.0),
+            rate_limit_facebook=_float("RATE_LIMIT_FACEBOOK", 10.0),
+            fb_cookies=_env("FB_COOKIES"),
+            fb_doc_id=_env("FB_DOC_ID"),
             speed=min(100.0, max(1.0, _float("SPEED", 100.0))),
             nightly_at=_clock(_env("NIGHTLY_AT", "03:30")),
             nightly_sample=int(_float("NIGHTLY_SAMPLE", 100)),
@@ -116,12 +125,20 @@ class Settings:
 
     def poll_interval(self, source: str) -> float:
         """Shortest time between two polls (the request budget usually makes it longer)."""
-        base = {"2dehands": self.poll_interval_2dehands, "autoscout24": self.poll_interval_autoscout24}.get(source, 8.0)
+        base = {
+            "2dehands": self.poll_interval_2dehands,
+            "autoscout24": self.poll_interval_autoscout24,
+            "facebook": self.poll_interval_facebook,
+        }.get(source, 8.0)
         return base * 100 / self.speed
 
     def rate_limit(self, source: str) -> float:
         """Requests per minute to the site, for everything together (polls, lookups, the audit)."""
-        base = {"2dehands": self.rate_limit_2dehands, "autoscout24": self.rate_limit_autoscout24}.get(source, 0.0)
+        base = {
+            "2dehands": self.rate_limit_2dehands,
+            "autoscout24": self.rate_limit_autoscout24,
+            "facebook": self.rate_limit_facebook,
+        }.get(source, 0.0)
         return base * self.speed / 100
 
     def chat_id(self, env_name: str) -> str:
