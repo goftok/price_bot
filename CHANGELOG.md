@@ -29,6 +29,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.4.1] - 14-12.2026
+
+### Changed
+- The hourly self-check no longer posts to `ADMIN_CHAT_ID` ("🔎 Audit" every hour): it goes to the
+  log only (a warning when something was not delivered). The chat gets the statistics once a day,
+  in the night report, which has the same completeness check with links to anything lost. Alerts
+  (a site failing for minutes, Telegram rejecting messages, the start message) stay.
+
 ## [6.4.0] - 12-12.2026
 
 ### Changed

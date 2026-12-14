@@ -129,3 +129,32 @@ def test_the_night_report_goes_to_report_chat_id(tmp_path, monkeypatch):
     monkeypatch.setattr(stop, "wait", wait)
     bot._nightly_loop(stop)
     assert ("-1009876543210", "🌙 Night report") in sent and ("555", "🌙 Night report") not in sent
+
+
+def test_the_hourly_audit_goes_to_the_log_not_to_the_chat(tmp_path, monkeypatch, caplog):
+    import logging
+    import threading
+
+    from price_bot.audit import AuditResult, Problem
+
+    cfg, sent = settings(tmp_path, monkeypatch, CHAT_ID4="-1001867633636", CHAT_ID5="-1002574788425",
+                         ADMIN_CHAT_ID="555")
+    bot = Bot(cfg)
+    sent.clear()  # the start-up messages
+    missing = AuditResult("cars_2dehands_4", expected=2, delivered=1,
+                          problems=[Problem("never_seen", "m9", "Car m9", "https://x/m9", 5000)])
+    monkeypatch.setattr("price_bot.runner.run_audit", lambda *a, **k: [missing, AuditResult("cars_2dehands_5")])
+    stop = threading.Event()
+    waits = []
+
+    def wait(seconds: float) -> bool:  # the first delay, then one audit, then stop
+        waits.append(seconds)
+        if len(waits) > 1:
+            stop.set()
+        return stop.is_set()
+
+    monkeypatch.setattr(stop, "wait", wait)
+    caplog.set_level(logging.INFO)
+    bot._audit_loop(stop)
+    assert sent == []  # the chat gets the statistics once a day (the night report)
+    assert any(r.levelno == logging.WARNING and "cars_2dehands_4" in r.getMessage() for r in caplog.records)
