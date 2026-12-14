@@ -55,6 +55,38 @@ PAGE_SIZE = 24
 # set FB_DOC_ID to the current value when it stops working.
 DEFAULT_DOC_ID = "7111939778879383"
 
+# Browser-like headers for Facebook requests.  The shared defaults in http.py put
+# ``application/json`` first in Accept, which causes Facebook to return HTTP 400.
+# These per-request overrides mimic Chrome 131 on Windows (matching the shared
+# User-Agent) without touching the shared defaults that the other sources rely on.
+_FB_PAGE_HEADERS: dict[str, str] = {
+    "Accept": (
+        "text/html,application/xhtml+xml,application/xml;q=0.9,"
+        "image/avif,image/webp,image/apng,*/*;q=0.8"
+    ),
+    "Upgrade-Insecure-Requests": "1",
+    "sec-ch-ua": '"Not A(Brand";v="8", "Chromium";v="131", "Google Chrome";v="131"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Windows"',
+    "sec-fetch-dest": "document",
+    "sec-fetch-mode": "navigate",
+    "sec-fetch-site": "none",
+    "sec-fetch-user": "?1",
+}
+_FB_GRAPHQL_HEADERS: dict[str, str] = {
+    "Accept": "*/*",
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Origin": "https://www.facebook.com",
+    "Referer": "https://www.facebook.com/",
+    "sec-ch-ua": '"Not A(Brand";v="8", "Chromium";v="131", "Google Chrome";v="131"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Windows"',
+    "sec-fetch-dest": "empty",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-site": "same-origin",
+    "x-fb-friendly-name": "CometMarketplaceSearchContentContainerQuery",
+}
+
 _DTSG_PATTERNS = [
     # requireLazy(["DTSGInitialData"],[],{"token":"…"})  and
     # "DTSGInitialData":{"token":"…"}  — one pattern covers both.
@@ -274,7 +306,7 @@ class Facebook(Source):
                 return self._fb_dtsg
             log.info("facebook: extracting fb_dtsg token")
             try:
-                response = self.http.get(FB_HOME)
+                response = self.http.get(FB_HOME, headers=_FB_PAGE_HEADERS)
             except FetchError as exc:
                 raise SourceError(f"facebook: could not load {FB_HOME}: {exc}") from exc
             self._fb_dtsg = extract_fb_dtsg(response.text)
@@ -341,11 +373,9 @@ class Facebook(Source):
         if self._lsd:
             body["lsd"] = self._lsd
 
-        headers = {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "sec-fetch-site": "same-origin",
-            "x-fb-friendly-name": "CometMarketplaceSearchContentContainerQuery",
-        }
+        headers = dict(_FB_GRAPHQL_HEADERS)
+        if self._lsd:
+            headers["x-fb-lsd"] = self._lsd
 
         try:
             response = self.http.request("POST", GRAPHQL_URL, data=body, headers=headers)
@@ -428,7 +458,7 @@ class Facebook(Source):
     def check_listing(self, url: str) -> ListingCheck:
         """Check whether a listing is still online."""
         try:
-            response = self.http.get(url, ok_statuses=(200, 302, 404))
+            response = self.http.get(url, ok_statuses=(200, 302, 404), headers=_FB_PAGE_HEADERS)
         except FetchError:
             return ListingCheck(GONE)
         if response.status_code != 200:
