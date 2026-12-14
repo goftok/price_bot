@@ -243,7 +243,6 @@ class Facebook(Source):
         self._cursors: dict[str, Optional[str]] = {}
         self._doc_id = os.getenv("FB_DOC_ID", DEFAULT_DOC_ID)
         self._apply_cookies()
-        self._apply_proxy()
 
     def _apply_cookies(self) -> None:
         """Load cookies from ``FB_COOKIES`` and set them on the HTTP session."""
@@ -255,23 +254,6 @@ class Facebook(Source):
         for name, value in cookies.items():
             self.http.session.cookies.set(name, value, domain=".facebook.com")
         log.info("facebook: loaded %d cookies", len(cookies))
-
-    def _apply_proxy(self) -> None:
-        """Route all Facebook requests through a residential proxy (``FB_PROXY``).
-
-        Facebook blocks datacenter/cloud IPs with HTTP 400.  A residential proxy
-        (e.g. Bright Data, Oxylabs, SmartProxy) makes the requests appear to come
-        from a home internet connection.  Set ``FB_PROXY`` to the proxy URL::
-
-            FB_PROXY=http://user:password@proxy.example.com:port
-
-        The proxy is used only for Facebook; the other sources keep going direct.
-        """
-        proxy = os.getenv("FB_PROXY", "").strip()
-        if not proxy:
-            return
-        self.http.session.proxies = {"https": proxy, "http": proxy}
-        log.info("facebook: using proxy %s", proxy.split("@")[-1] if "@" in proxy else "(configured)")
 
     @classmethod
     def effective_query(cls, query: dict[str, Any], filters: Filters) -> dict[str, Any]:
