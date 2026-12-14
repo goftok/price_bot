@@ -308,12 +308,9 @@ class Bot:
                 )
                 if stop.is_set():
                     return  # cut short: not a report
+                # Only to the log: the chat gets the statistics once a day, in the night report.
                 report = format_report(results)
-                log.info("%s", report)
-                if not all(r.ok for r in results) or not self.settings.admin_chat_id:
-                    self.alerter.notify(report)
-                else:
-                    self.alerter.notify("\n".join(r.summary() for r in results))
+                log.log(logging.INFO if all(r.ok for r in results) else logging.WARNING, "%s", report)
             except Exception:
                 log.exception("audit failed")
             stop.wait(self.settings.audit_interval_min * 60)

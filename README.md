@@ -63,9 +63,10 @@ comparison against **otomoto.pl** (Poland).
   tries again at least once a minute (or when the site says, `Retry-After`) and carries on where
   it stopped: listings published during the block are sent when it ends.
 * **Self-check.** Every `AUDIT_INTERVAL_MIN` the bot crawls each search completely, independently
-  of the watcher, and reports to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 154/154 delivered`, or
-  lists every matching listing that didn't reach the chat. Listings that only the background sweep
-  found are counted as "found late".
+  of the watcher, and writes the result to the log, e.g. `✅ cars_2dehands_4: 154/154 delivered`,
+  or every matching listing that didn't reach the chat (a warning). Listings that only the
+  background sweep found are counted as "found late". The chat gets statistics once a day, in the
+  night report.
 * **Night check.** At 03:30 (Brussels) the bot looks at what it sent in the last 24 hours: a
   listing that is no longer online gets "❌ NO LONGER ONLINE (sold or removed)" on top of its
   message, a reserved one "⏸️ RESERVED", and a report with speed and completeness goes to
@@ -88,7 +89,7 @@ poetry run python main.py
 | `BOT_TOKEN` | – | Telegram bot token (required unless `DRY_RUN=1`) |
 | `CHAT_ID4`, `CHAT_ID5` | – | chats used by the configs in `price_bot/config.py` |
 | `CONFIG_TO_USE` | `all` | `all`, one config name, or a comma-separated list |
-| `ADMIN_CHAT_ID` | – | where alerts and audit reports go (optional, recommended) |
+| `ADMIN_CHAT_ID` | – | where alerts go, e.g. a site failing for 5 min (optional, recommended) |
 | `REPORT_CHAT_ID` | `ADMIN_CHAT_ID` | where the night report goes |
 | `DATA_DIR` | `data` | where the SQLite database lives; **must be persistent** (Railway volume) |
 | `DRY_RUN` | `0` | `1` = log messages instead of sending them |
@@ -97,7 +98,7 @@ poetry run python main.py
 | `RATE_LIMIT_AUTOSCOUT24` | `24` | the same for AutoScout24 |
 | `POLL_INTERVAL_2DEHANDS` | `1` | shortest time between polls in seconds (the budget usually decides) |
 | `POLL_INTERVAL_AUTOSCOUT24` | `1` | the same for AutoScout24 |
-| `AUDIT_INTERVAL_MIN` | `60` | self-check interval, `0` disables it |
+| `AUDIT_INTERVAL_MIN` | `60` | self-check interval (log only), `0` disables it |
 | `NIGHTLY_AT` | `03:30` | Brussels time of the night check and report, `off` disables it |
 | `NIGHTLY_SAMPLE` | `100` | listing pages per site read at night for the publication times |
 | `NIGHTLY_RATE` | `10` | most requests per minute per site for the night check (40% of the site's rate) |
@@ -143,9 +144,9 @@ variable holding the chat id.
 
 The bot checks itself every `AUDIT_INTERVAL_MIN` (default 60): it crawls each search completely,
 independently of how it found the listings, and compares every matching listing with what was
-delivered. The report goes to `ADMIN_CHAT_ID`, e.g. `✅ cars_2dehands_4: 415/415 delivered`, or
-lists each listing that did not reach the chat (`never_seen`, `pending`, `failed`, `error`) with
-its link. A listing the bot has not seen yet is checked again 5 minutes later before it is
+delivered. The report goes to the log (not to the chat, which gets the night report once a day),
+e.g. `✅ cars_2dehands_4: 415/415 delivered`, or lists each listing that did not reach the chat
+(`never_seen`, `pending`, `failed`, `error`) with its link. A listing the bot has not seen yet is checked again 5 minutes later before it is
 reported, since the bot may still be finding it.
 
 In the morning, print the night's reports (no requests to the sites, so it is instant and safe
