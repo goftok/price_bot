@@ -93,7 +93,17 @@ _DTSG_PATTERNS = [
     re.compile(r'"DTSGInitialData"[^{]*\{"token"\s*:\s*"([^"]+)"'),
     re.compile(r'"dtsg"\s*:\s*\{"token"\s*:\s*"([^"]+)"'),
     re.compile(r'name="fb_dtsg"\s+value="([^"]+)"'),
+    # require("DTSG")["getToken"]() or similar module patterns.
+    re.compile(r'DTSG["\']?\s*\]\s*\.\s*getToken\b[^"]*"([^"]+)"'),
+    # Broader fallback: any token-like value (starts with "AQ" or similar) near a DTSG keyword.
+    re.compile(r'DTSG[^"]*"(AQ[A-Za-z0-9_-]{10,})'),
 ]
+# Pattern to detect expired cookies: DTSGInitialData with empty payload.
+_DTSG_EMPTY_PAYLOAD_RE = re.compile(r'"DTSGInitialData"[^{]*\{\s*\}')
+# Pattern to detect DTSGInitData with empty token.
+_DTSG_EMPTY_TOKEN_RE = re.compile(r'"DTSGInitData"[^{]*\{"token"\s*:\s*""\s*[,}]')
+# Page title that indicates the user is logged out.
+_LOGGED_OUT_TITLE_RE = re.compile(r'<title>[^<]*(log\s*in|sign\s*up)[^<]*</title>', re.IGNORECASE)
 _LSD_RE = re.compile(r'"LSD"\s*,\s*\[\]\s*,\s*\{"token"\s*:\s*"([^"]+)"')
 
 # Common car makes for best-effort extraction from free-text titles.
@@ -143,7 +153,24 @@ def parse_cookies(raw: str) -> dict[str, str]:
 
 
 def extract_fb_dtsg(html: str) -> str:
-    """Extract the ``fb_dtsg`` CSRF token from a Facebook page."""
+    """Extract the ``fb_dtsg`` CSRF token from a Facebook page.
+
+    Checks for signs of expired cookies before attempting extraction so the
+    caller gets a specific, actionable error message.
+    """
+    # Detect expired cookies: DTSGInitialData with empty payload {} and a
+    # logged-out page title ("Facebook - log in or sign up").
+    has_empty_payload = bool(_DTSG_EMPTY_PAYLOAD_RE.search(html))
+    has_empty_token = bool(_DTSG_EMPTY_TOKEN_RE.search(html))
+    is_logged_out = bool(_LOGGED_OUT_TITLE_RE.search(html))
+
+    if (has_empty_payload and is_logged_out) or has_empty_token:
+        raise SourceError(
+            "facebook: session cookies have expired — Facebook returned an empty "
+            "DTSG token which means you are no longer logged in. "
+            "Please update FB_COOKIES with fresh cookies from your browser."
+        )
+
     for pattern in _DTSG_PATTERNS:
         match = pattern.search(html)
         if match:
@@ -273,8 +300,11 @@ class Facebook(Source):
         self._lsd: Optional[str] = None
         self._lock = threading.Lock()
         self._cursors: dict[str, Optional[str]] = {}
-        self._doc_id = os.getenv("FB_DOC_ID", DEFAULT_DOC_ID)
+        self._doc_id = os.getenv("FB_DOC_ID", "")
         self._apply_cookies()
+        if not self._doc_id:
+            discovered = self._discover_doc_id()
+            self._doc_id = discovered or DEFAULT_DOC_ID
 
     def _apply_cookies(self) -> None:
         """Load cookies from ``FB_COOKIES`` and set them on the HTTP session."""
@@ -286,6 +316,59 @@ class Facebook(Source):
         for name, value in cookies.items():
             self.http.session.cookies.set(name, value, domain=".facebook.com")
         log.info("facebook: loaded %d cookies", len(cookies))
+
+    # Patterns for doc_id auto-discovery from JS bundles.
+    _JS_BUNDLE_RE = re.compile(r'src="(https://static\.xx\.fbcdn\.net/rsrc\.php/[^"]+\.js)"')
+    _DOC_ID_RE = re.compile(
+        r'CometMarketplaceSearchContentContainerQuery'
+        r'[^"]{0,200}'   # up to 200 chars between the query name and the doc_id
+        r'["\'](?:e\.exports=)?(7\d{15})["\']'
+    )
+    _DOC_ID_REVERSE_RE = re.compile(
+        r'["\'](?:e\.exports=)?(7\d{15})["\']'
+        r'[^"]{0,200}'
+        r'CometMarketplaceSearchContentContainerQuery'
+    )
+
+    def _discover_doc_id(self) -> Optional[str]:
+        """Best-effort auto-discovery of the current ``doc_id``.
+
+        Loads the marketplace page, finds JS bundle URLs, fetches a few of
+        the largest ones, and scans for a doc_id near the query name.
+        Returns the discovered doc_id or ``None``.  Never raises.
+        """
+        try:
+            log.info("facebook: attempting doc_id auto-discovery")
+            resp = self.http.get(
+                "https://www.facebook.com/marketplace/",
+                headers=_FB_PAGE_HEADERS,
+            )
+            html = resp.text
+
+            # Collect JS bundle URLs.
+            bundle_urls = self._JS_BUNDLE_RE.findall(html)
+            if not bundle_urls:
+                log.debug("facebook: no JS bundles found for doc_id discovery")
+                return None
+
+            # Try the last few bundles (usually the largest / app bundles).
+            for url in bundle_urls[-3:]:
+                try:
+                    js_resp = self.http.get(url, headers=_FB_PAGE_HEADERS)
+                except Exception:
+                    continue
+                js_text = js_resp.text
+                match = self._DOC_ID_RE.search(js_text) or self._DOC_ID_REVERSE_RE.search(js_text)
+                if match:
+                    doc_id = match.group(1)
+                    log.info("facebook: auto-discovered doc_id=%s", doc_id)
+                    return doc_id
+
+            log.debug("facebook: doc_id not found in JS bundles")
+            return None
+        except Exception as exc:
+            log.debug("facebook: doc_id auto-discovery failed: %r", exc)
+            return None
 
     @classmethod
     def effective_query(cls, query: dict[str, Any], filters: Filters) -> dict[str, Any]:
@@ -309,6 +392,26 @@ class Facebook(Source):
                 response = self.http.get(FB_HOME, headers=_FB_PAGE_HEADERS)
             except FetchError as exc:
                 raise SourceError(f"facebook: could not load {FB_HOME}: {exc}") from exc
+
+            # Check for signs of being logged out before attempting extraction.
+            resp_cookies = {}
+            if hasattr(response, "cookies"):
+                try:
+                    resp_cookies = {c.name: c.value for c in response.cookies}
+                except Exception:
+                    pass
+            has_empty_dtsg = bool(_DTSG_EMPTY_PAYLOAD_RE.search(response.text))
+            is_logged_out_page = bool(_LOGGED_OUT_TITLE_RE.search(response.text))
+
+            # If the response explicitly removes c_user or if the page looks
+            # logged-out with empty DTSG data, raise a clear error.
+            if has_empty_dtsg and is_logged_out_page:
+                raise SourceError(
+                    "facebook: session expired. Facebook returned a logged-out page "
+                    "with empty DTSG data. Please update FB_COOKIES with fresh cookies "
+                    "from your browser."
+                )
+
             self._fb_dtsg = extract_fb_dtsg(response.text)
             self._lsd = _extract_lsd(response.text)
             log.info("facebook: fb_dtsg token extracted")
@@ -359,7 +462,7 @@ class Facebook(Source):
             variables["cursor"] = cursor
         return variables
 
-    def _graphql_request(self, query: dict[str, Any], cursor: Optional[str] = None) -> dict:
+    def _graphql_request(self, query: dict[str, Any], cursor: Optional[str] = None, retry: bool = False) -> dict:
         """Execute a Marketplace search GraphQL request."""
         fb_dtsg = self._ensure_tokens()
         variables = self._build_variables(query, cursor)
@@ -400,7 +503,31 @@ class Facebook(Source):
                 if any(isinstance(e, dict) and e.get("code") == 1357001 for e in errors):
                     self._fb_dtsg = None
                     raise SourceError(f"facebook: authentication error — update FB_COOKIES: {msg}")
-                raise SourceError(f"facebook: GraphQL error (doc_id may be outdated, set FB_DOC_ID): {msg}")
+
+                # Detect doc_id related errors (field_exception, unknown query, etc.)
+                # and attempt a single rediscovery before failing.
+                is_doc_id_error = any(
+                    isinstance(e, dict) and (
+                        "field_exception" in str(e).lower()
+                        or "unknown query" in str(e).lower()
+                        or e.get("code") in (1, 100, 2)
+                    )
+                    for e in errors
+                )
+                if is_doc_id_error and not retry:
+                    log.info("facebook: doc_id error detected, attempting rediscovery")
+                    new_doc_id = self._discover_doc_id()
+                    if new_doc_id and new_doc_id != self._doc_id:
+                        self._doc_id = new_doc_id
+                        return self._graphql_request(query, cursor=cursor, retry=True)
+
+                raise SourceError(
+                    f"facebook: GraphQL error: {msg} — The doc_id is likely outdated. "
+                    "To fix: open Facebook Marketplace in your browser -> open DevTools "
+                    "-> Network tab -> search for 'graphql' -> find a POST request with "
+                    "response containing 'marketplace_search' -> copy the doc_id from "
+                    "the request payload -> set it as FB_DOC_ID in your .env file."
+                )
 
         return data
 
