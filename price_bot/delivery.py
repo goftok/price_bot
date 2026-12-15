@@ -150,7 +150,13 @@ class ChatSender:
         self.sent += 1
         lag = time.time() - delivery.created_at
         log.info(
-            "sent %s %s → %s (%s) in %.1fs", listing.source, listing.id, delivery.subscription, listing.title[:60], lag
+            "sent %s %s → %s (%s) in %.1fs; found at %s",
+            listing.source,
+            listing.id,
+            delivery.subscription,
+            listing.title[:60],
+            lag,
+            listing.found_at(),
         )
         if self.enricher:
             self.enricher.views_at_send(listing, sent_at)

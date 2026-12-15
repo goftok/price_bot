@@ -196,3 +196,23 @@ def test_twodehands_403_starts_a_fresh_session():
     with pytest.raises(FetchError):
         source.fetch_page(TODAY_QUERY, 0)
     assert http.resets == 1
+
+
+def test_listings_know_where_they_were_found():
+    from price_bot.models import Listing
+
+    props = load_fixture("autoscout24_lst.json")
+    source = AutoScout24(FakeHttp(lambda url: FakeResponse(body=props)))
+    source._build_id = "b"
+    page = source.fetch_page({"sort": "age"}, 1)  # the second page of 20
+    assert [item.position for item in page.listings] == [20, 21, 22, 23]
+    assert page.listings[1].found_at() == "position 22, page 2"
+
+    raw = load_fixture("twodehands_page.json")
+    raw["totalResultCount"] = len(raw["listings"])  # a whole list (the fixture is cut short)
+    two = TwoDehands(FakeHttp(lambda url: FakeResponse(body=raw)))
+    listings = two.fetch_page({"l1CategoryId": "91"}, 0).listings
+    assert [item.position for item in listings] == list(range(len(listings)))
+    assert listings[3].found_at() == "position 4, page 1"
+    assert Listing("2dehands", "m1", "u", "t").found_at() == "position unknown"
+    assert Listing.from_dict(listings[3].to_dict()).position == 3  # kept with the stored listing
