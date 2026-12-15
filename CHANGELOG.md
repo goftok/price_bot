@@ -29,6 +29,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.4.2] - 15-12.2026
+
+### Added
+- The log says where each listing was found in the site's result list: "sent 2dehands m2476196880 →
+  cars_2dehands_4 (…) in 0.1s; found at position 41, page 2" (pages as the site shows them: 30
+  listings on 2dehands, 20 on AutoScout24), also in the views-at-send line. A listing found deep
+  down (by the sweep, or AutoScout24's whole-list read) shows a high page. The position is kept
+  with the stored listing.
+
 ## [6.4.1] - 14-12.2026
 
 ### Changed

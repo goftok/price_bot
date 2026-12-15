@@ -9,6 +9,10 @@ from typing import Any, Optional
 from price_bot.textutil import haversine_km, slugify, strip_surrogates
 
 
+# Listings per page of the site's own result pages (for the log: on which page a listing was found).
+SITE_PAGE_SIZE = {"2dehands": 30, "autoscout24": 20}
+
+
 @dataclass
 class Listing:
     """A marketplace ad normalised across sources."""
@@ -43,6 +47,7 @@ class Listing:
     seller_name: Optional[str] = None
     promoted: bool = False
     reserved: bool = False  # 2dehands: the seller marked it reserved ("gereserveerd")
+    position: Optional[int] = None  # where it was in the result list when it was found (0 = the top)
     # Monotonic numeric id when the site has one (2dehands); used for ordering and the baseline floor.
     sort_key: Optional[int] = None
 
@@ -55,6 +60,13 @@ class Listing:
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
+
+    def found_at(self) -> str:
+        """Where it was found, for the log: "position 41, page 2" (pages as the site shows them)."""
+        if self.position is None:
+            return "position unknown"
+        per_page = SITE_PAGE_SIZE.get(self.source, 30)
+        return f"position {self.position + 1}, page {self.position // per_page + 1}"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Listing":

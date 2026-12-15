@@ -190,7 +190,8 @@ set). Per site:
   is read right after sending for `VIEWS_AT_SEND` percent of the listings (default 30: each read is
   a request from the polling budget; 100 measures every listing). Each read gets a log line, e.g.
   `2dehands m2476190864: 0 views, 0 saves when sent (9 s after publication; page read 0.6 s after
-  sending)`. The bot's own page reads were not counted as views in a live test.
+  sending; found at position 41, page 2)`. Every "sent" line in the log also says where the listing
+  was found in the site's result list ("found at position 41, page 2"). The bot's own page reads were not counted as views in a live test.
 * **Views** (2dehands): how often the listings were looked at ("bekeken") and saved ("bewaard"),
   from the same pages (the search results don't have it), with the most viewed ones. Every page
   looked at also gets a log line, e.g. `nightly 2dehands m2476122866: 49 views, 0 saves after 9 h`.

@@ -607,3 +607,13 @@ def test_a_quiet_run_is_read_every_third_poll_and_still_found(store, caplog):
         poll(watcher, now=4000 + n * 5)
     rows = store.seen_rows("k")
     assert "m250000" in rows and LATE_KEY not in (rows["m250000"]["detail"] or "")
+
+
+def test_a_new_listing_carries_its_position_to_the_delivery(store):
+    site = make_site()
+    watcher, source = setup(store, site)
+    site.publish(1, 300_001)
+    position = site.position(300_001)
+    poll(watcher, now=2000)
+    delivery = store.next_pending("chat", now=1e12)
+    assert delivery.listing.id == "m300001" and delivery.listing.position == position

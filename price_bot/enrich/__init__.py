@@ -139,8 +139,8 @@ class Enricher:
             self.store.record_send_views(listing.source, listing.id, page.views, page.saves or 0, page.published_at,
                                          read_at)
         after = f"{sent_at - page.published_at:.0f} s after publication" if page.published_at else "?"
-        log.info("2dehands %s: %d views, %d saves when sent (%s; page read %.1f s after sending)", listing.id,
-                 page.views, page.saves or 0, after, read_at - sent_at)
+        log.info("2dehands %s: %d views, %d saves when sent (%s; page read %.1f s after sending; found at %s)",
+                 listing.id, page.views, page.saves or 0, after, read_at - sent_at, listing.found_at())
 
     def warm_up(self) -> None:
         """Load reference data up front so the first listing is not slower."""

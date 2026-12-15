@@ -471,7 +471,9 @@ class TwoDehands(Source):
         listings, positions, skipped = [], [], []
         for index, raw in enumerate(data["listings"]):
             try:
-                listings.append(parse_listing(raw, self.categories))
+                listing = parse_listing(raw, self.categories)
+                listing.position = offset + index
+                listings.append(listing)
                 positions.append(offset + index)
             except Exception as exc:  # one odd listing must not hide the others
                 skipped.append(str(raw.get("itemId")) if isinstance(raw, dict) else "?")

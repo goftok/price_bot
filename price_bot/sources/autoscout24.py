@@ -283,9 +283,11 @@ class AutoScout24(Source):
         props = self._page_props(self._params(query, page, size))
         raw_listings = props.get("listings") or []
         listings, skipped = [], []
-        for raw in raw_listings:
+        for index, raw in enumerate(raw_listings):
             try:
-                listings.append(parse_listing(raw))
+                listing = parse_listing(raw)
+                listing.position = page * size + index
+                listings.append(listing)
             except Exception as exc:
                 skipped.append(str(raw.get("id")) if isinstance(raw, dict) else "?")
                 log.warning("autoscout24: could not parse listing %s: %r", skipped[-1], exc)
