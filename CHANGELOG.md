@@ -29,6 +29,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.5.1] - 19-12.2026
+
+### Added
+- `python -m price_bot.sold … --marked`: only the listings the bot marked "❌ NO LONGER ONLINE" in
+  the chat (from a Telegram export, or the night check's log lines). The night check looks at the
+  listings sent in the 24 hours before, so these went away within about a day. Each one keeps the
+  time of the mark (from its line, Brussels time, or else the message's last edit) and the hours
+  from sending to the mark. Nothing else is read: about 3 requests per listing.
+
 ## [6.5.0] - 19-12.2026
 
 ### Added
