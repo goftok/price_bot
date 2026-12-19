@@ -39,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   other cars, parts) and all their reviews (what they sold and bought, by category). A car the
   seller put online again under a new listing is not counted as sold. Writes `sold.jsonl` and a
   one-line-per-listing `summary.txt`; resumes from its cache.
+  `--marked`: only the listings the bot marked "NO LONGER ONLINE" in the chat (gone within about a
+  day), with the time of the mark.
 - The night check logs each listing that went away or was reserved, with its seller and the
   views when it was sent: "nightly 2dehands m…: no longer online (sold or removed) 10 h after
   publication; … seller Jan 61624017".

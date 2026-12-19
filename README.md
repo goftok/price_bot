@@ -255,6 +255,20 @@ the seller's profile and all their reviews:
 A gone listing whose car the seller has put online again (a new listing, the same title) is not
 sold: it is shown as "online again as m…" and left out of the totals.
 
+**Only what the bot marked sold**: with `--marked`, it takes just the messages the night check
+marked `❌ NO LONGER ONLINE` (in a Telegram export, or the night check's log lines), with the time
+of the mark. The night check looks at the listings sent in the 24 hours before, so these went away
+within about a day. Nothing else is read: about 3 requests per listing, so 1,500 marked listings
+take about 4 hours at 20 a minute.
+
+```shell
+poetry run python -m price_bot.sold result.json --marked --rate 20 --out sold
+```
+
+A Telegram export: in Telegram Desktop, the chat's ⋮ menu → Export chat history, without photos
+and other media, format "Machine-readable JSON"; the `result.json` it makes. The links are in the
+messages' buttons, which the export keeps.
+
 Output in `--out`: `sold.jsonl` (one listing per line with everything above), `summary.txt` (one
 line per listing with the numbers that matter for a private-seller filter, and totals such as "no
 other car listing and at most 1 car sold"), and `cache.sqlite3`: every page read, so that a second

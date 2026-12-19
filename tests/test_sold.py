@@ -34,7 +34,8 @@ def test_the_log_gives_the_listings_with_chat_title_time_and_views(tmp_path):
 def test_a_telegram_export_gives_the_listings_and_the_bot_s_marks(tmp_path):
     export = {"name": "Cars 2dehands", "type": "private_channel", "messages": [
         {"id": 1, "type": "message", "date": "2026-12-18T18:02:51", "date_unixtime": "1797613371",
-         "text": [{"type": "bold", "text": "❌ NO LONGER ONLINE (sold or removed)"}, "\n",
+         "edited_unixtime": "1797650000",
+         "text": [{"type": "bold", "text": "❌ NO LONGER ONLINE (sold or removed) · 19.12 03:41"}, "\n",
                   {"type": "bold", "text": "Nissan Qashqai"}, "\n🇧🇪 €4500"],
          "inline_bot_buttons": [[{"type": "url", "text": "2dehands",
                                   "data": "https://www.2dehands.be/v/auto-s/nissan/m2478382182-nissan-qashqai"}]]},
@@ -50,6 +51,7 @@ def test_a_telegram_export_gives_the_listings_and_the_bot_s_marks(tmp_path):
     qashqai = seen["m2478382182"]
     assert (qashqai.marked, qashqai.title, qashqai.chats) == (GONE, "Nissan Qashqai", {"Cars 2dehands"})
     assert qashqai.sent_at == "2026-12-18 17:02"  # UTC
+    assert qashqai.marked_at == "2026-12-19 02:41"  # the mark says Brussels time
     assert seen["m2478380002"].sent_at == "2026-12-18 18:06"
 
 
@@ -184,3 +186,31 @@ def test_reserved_listings_are_in_too(run):
     pages.listings["m2478380001"].state = RESERVED
     records, _ = collect(seen, collector)
     assert {r["id"] for r in records} == {"m2478382182", "m2478380695", "m2478380001"}
+
+
+def test_the_mark_time_comes_from_the_mark_line_or_else_the_last_edit():
+    from price_bot.sold import _mark_time
+    assert _mark_time("❌ NO LONGER ONLINE (sold or removed) · 01.01 03:30\nGolf", "2026-12-31 20:00", {}) \
+        == "2027-01-01 02:30"  # into the new year
+    assert _mark_time("❌ NO LONGER ONLINE (sold or removed)", "2026-12-18 17:02",
+                      {"edited_unixtime": "1797650000"}) == "2026-12-19 03:13"
+    assert _mark_time("❌ NO LONGER ONLINE (sold or removed)", None, {}) is None
+
+
+def test_marked_only_reads_the_listings_the_bot_marked_and_keeps_them_whatever_their_page_says_now(run):
+    seen, pages, collector, out = run
+    seen["m2478382182"].marked, seen["m2478382182"].marked_at = GONE, "2026-12-19 02:41"
+    seen["m2478380001"].marked = GONE
+    pages.listings["m2478380001"].state = ACTIVE  # online again
+    records, stopped = collect(seen, collector, marked=True)
+    assert stopped is None
+    assert {r["id"] for r in records} == {"m2478382182", "m2478380695", "m2478380001"}  # m2478380695: the log line
+    read = [listing_id for kind, listing_id in pages.calls if kind == "listing"]
+    assert sorted(read) == ["m2478380001", "m2478380695", "m2478382182"]
+    qashqai = next(r for r in records if r["id"] == "m2478382182")
+    assert (qashqai["marked_at"], qashqai["hours_sent_to_marked"]) == ("2026-12-19 02:41", 9.7)
+    assert "sent 2026-12-18 17:02 (4 views), marked gone 2026-12-19 02:41 (9.7 h later)" in summary_line(qashqai)
+
+    seen["m2478380695"].marked = None
+    records, _ = collect(seen, collector, marked=True)
+    assert "m2478380695" not in {r["id"] for r in records}  # gone, but the bot did not mark it

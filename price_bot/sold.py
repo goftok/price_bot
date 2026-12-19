@@ -1,6 +1,6 @@
 """Sold 2dehands listings and their sellers, as a dataset to study what private sellers look like.
 
-    python -m price_bot.sold LOGS_OR_EXPORTS... [--out sold] [--rate 15]
+    python -m price_bot.sold LOGS_OR_EXPORTS... [--out sold] [--rate 15] [--marked]
 
 Reads 2dehands listing ids from any of:
 
@@ -15,6 +15,10 @@ Then looks at each listing's page now: still online, reserved, or gone (2dehands
 sold, deleted or expired listing and does not say which; within days of publication a car is mostly
 sold). For each gone or reserved one, the seller's profile (account age, their other listings by
 category) and all their reviews (what they sold and bought, by category).
+
+``--marked``: only the listings that the bot marked "NO LONGER ONLINE" in the chat (or the night
+check's log named): the night check looks at the listings sent in the 24 hours before, so these
+went away within about a day. Nothing else is read.
 
 Writes, in ``--out``:
 
@@ -37,6 +41,7 @@ import time
 from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
@@ -60,6 +65,9 @@ NIGHT_RE = re.compile(
     r"^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)\S*\s.*?nightly 2dehands (m\d+): (no longer online|reserved)"
 )
 GONE_MARK, RESERVED_MARK = "NO LONGER ONLINE", "RESERVED"
+# The night check's line on top of the message: "❌ NO LONGER ONLINE (sold or removed) · 19.12 03:41"
+MARK_TIME_RE = re.compile(r"(?:NO LONGER ONLINE|RESERVED)[^·\n]*·\s*(\d\d)\.(\d\d) (\d\d):(\d\d)")
+BRUSSELS = ZoneInfo("Europe/Brussels")
 
 LISTING_TTL = 6 * 3600  # an online listing is looked at again after this; a gone one never
 SELLER_TTL = 3 * 86400
@@ -80,6 +88,7 @@ class Seen:
     saves_at_send: Optional[int] = None
     sent_after_s: Optional[int] = None  # seconds from publication to the views reading at sending
     marked: Optional[str] = None  # gone | reserved: what the bot or the night check said
+    marked_at: Optional[str] = None  # when, UTC
     inputs: set[str] = field(default_factory=set)
 
     def sent(self, at: Optional[str]) -> None:
@@ -126,7 +135,9 @@ def _read_text(text: str, path: Path, get: Callable[[str, Path], Seen]) -> None:
             continue
         match = NIGHT_RE.search(line)
         if match:
-            get(match.group(2), path).marked = GONE if match.group(3) == "no longer online" else RESERVED
+            item = get(match.group(2), path)
+            item.marked = GONE if match.group(3) == "no longer online" else RESERVED
+            item.marked_at = match.group(1).replace("T", " ")[:16]
             continue
         for listing_id in set(URL_ID_RE.findall(line)) | set(ID_RE.findall(line)):
             get(listing_id, path)
@@ -159,12 +170,14 @@ def _read_telegram(text: str, path: Path, get: Callable[[str, Path], Seen]) -> b
             mark = GONE if GONE_MARK in body else RESERVED if RESERVED_MARK in body else None
             title = next((line for line in lines if GONE_MARK not in line and RESERVED_MARK not in line), None)
             when = _telegram_time(message)
+            marked_at = _mark_time(body, when, message) if mark else None
             for listing_id in ids:
                 item = get(listing_id, path)
                 item.sent(when)
                 item.chats.add(name)
                 item.title = item.title or title
-                item.marked = mark or item.marked
+                if mark:
+                    item.marked, item.marked_at = mark, marked_at or item.marked_at
     return found
 
 
@@ -186,6 +199,26 @@ def _telegram_time(message: dict) -> Optional[str]:
             pass
     date = message.get("date")
     return str(date).replace("T", " ")[:16] if date else None  # the exporting computer's local time
+
+
+def _mark_time(body: str, sent: Optional[str], message: dict) -> Optional[str]:
+    """When the night check marked the message, UTC: from its line ("· 19.12 03:41", Brussels
+    time), else from the message's last edit."""
+    match = MARK_TIME_RE.search(body)
+    if match and sent:
+        day, month, hour, minute = (int(g) for g in match.groups())
+        year = int(sent[:4]) + (1 if month < int(sent[5:7]) else 0)  # sent in December, marked in January
+        try:
+            local = datetime(year, month, day, hour, minute, tzinfo=BRUSSELS)
+        except ValueError:
+            local = None
+        if local is not None:
+            return local.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+    edited = message.get("edited_unixtime")
+    try:
+        return datetime.fromtimestamp(int(edited), timezone.utc).strftime("%Y-%m-%d %H:%M") if edited else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _read_database(path: Path, get: Callable[[str, Path], Seen]) -> None:
@@ -338,11 +371,14 @@ class Collector:
                 review.kind = kind_of_category(page.top_category_id, page.category_id)
 
 
-def collect(seen: dict[str, Seen], collector: Collector, *, everything: bool = False, limit: Optional[int] = None,
-            progress: Callable[[str], None] = lambda s: None) -> tuple[list[dict], Optional[str]]:
-    """Returns the records (gone and reserved listings; every one with ``everything``) and why the
+def collect(seen: dict[str, Seen], collector: Collector, *, everything: bool = False, marked: bool = False,
+            limit: Optional[int] = None, progress: Callable[[str], None] = lambda s: None,
+            ) -> tuple[list[dict], Optional[str]]:
+    """Returns the records (gone and reserved listings; every one with ``everything``; with
+    ``marked``, the ones the bot marked no longer online, whatever their page says now) and why the
     run stopped early, if it did."""
-    ids = sorted(seen, key=lambda i: int(i[1:]), reverse=True)[:limit]
+    ids = sorted((i for i in seen if not marked or seen[i].marked == GONE), key=lambda i: int(i[1:]), reverse=True)
+    ids = ids[:limit]
     listings: dict[str, ListingPage] = {}
     stopped = None
     try:
@@ -356,7 +392,7 @@ def collect(seen: dict[str, Seen], collector: Collector, *, everything: bool = F
     except Stopped as exc:
         stopped = f"stopped at the listings: {exc}"
 
-    chosen = [p for p in listings.values() if everything or p.state in (GONE, RESERVED)]
+    chosen = [p for p in listings.values() if everything or marked or p.state in (GONE, RESERVED)]
     sellers = sorted({p.seller_id for p in chosen if p.seller_id})
     profiles: dict[str, Optional[Profile]] = {}
     reviews: dict[str, Optional[ReviewPage]] = {}
@@ -380,6 +416,16 @@ def collect(seen: dict[str, Seen], collector: Collector, *, everything: bool = F
     return records, stopped
 
 
+def _hours(start: Optional[str], end: Optional[str]) -> Optional[float]:
+    if not start or not end:
+        return None
+    try:
+        a, b = (datetime.strptime(x, "%Y-%m-%d %H:%M") for x in (start, end))
+    except ValueError:
+        return None
+    return round((b - a).total_seconds() / 3600, 1)
+
+
 def record(page: ListingPage, seen: Seen, profile: Optional[Profile], reviews: Optional[ReviewPage]) -> dict:
     out: dict[str, Any] = {
         "id": page.id,
@@ -393,6 +439,8 @@ def record(page: ListingPage, seen: Seen, profile: Optional[Profile], reviews: O
         "kind": page.kind,
         "city": page.city,
         "sent_at": seen.sent_at,
+        "marked_at": seen.marked_at,
+        "hours_sent_to_marked": _hours(seen.sent_at, seen.marked_at),
         "chats": sorted(seen.chats),
         "views_at_send": seen.views_at_send,
         "saves_at_send": seen.saves_at_send,
@@ -438,7 +486,8 @@ def record(page: ListingPage, seen: Seen, profile: Optional[Profile], reviews: O
 
 SUMMARY_HEAD = """\
 Sold (or removed) 2dehands listings and their sellers. One line per listing:
-  id | state (gone: sold, deleted or expired; reserved) | title, price | when the bot sent it, views then
+  id | state now (gone: sold, deleted or expired; reserved; active) | title, price
+  | when the bot sent it (UTC), views then; when the night check marked it gone
   | seller: name, account age, what they call themselves (CONSUMER = private), DSA = registered trader
   | listings now: how many, other cars among them, parts and accessories
   | reviews: total; sold N (cars among them), bought N (cars among them); first review
@@ -453,6 +502,9 @@ def summary_line(r: dict) -> str:
     sent = f"sent {r['sent_at']}" if r.get("sent_at") else "sent ?"
     if r.get("views_at_send") is not None:
         sent += f" ({r['views_at_send']} views)"
+    if r.get("marked_at"):
+        hours = r.get("hours_sent_to_marked")
+        sent += f", marked gone {r['marked_at']}" + (f" ({hours:g} h later)" if hours is not None else "")
     who = f"{seller.get('name') or '?'} ({seller.get('id') or '?'})"
     if s.get("account_years") is not None:
         who += f", {s['account_years']:g} y"
@@ -532,6 +584,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--out", type=Path, default=Path("sold"), help="output folder (default: sold)")
     parser.add_argument("--rate", type=float, default=15, help="requests a minute to 2dehands (default 15)")
     parser.add_argument("--all", action="store_true", help="also listings still online, with their sellers")
+    parser.add_argument("--marked", action="store_true",
+                        help="only the listings the bot marked NO LONGER ONLINE (gone within about a day)")
     parser.add_argument("--limit", type=int, help="only the N newest listings")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", stream=sys.stderr)
@@ -546,7 +600,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     set_host_limit("www.2dehands.be", args.rate, burst=2)
     collector = Collector(SellerPages(HttpClient()), Cache(args.out / "cache.sqlite3"))
-    records, stopped = collect(seen, collector, everything=args.all, limit=args.limit, progress=log.info)
+    if args.marked:
+        log.info("%d of them marked no longer online by the bot", sum(s.marked == GONE for s in seen.values()))
+    records, stopped = collect(seen, collector, everything=args.all, marked=args.marked, limit=args.limit,
+                               progress=log.info)
     write(records, args.out, stopped)
     log.info("%d listings written to %s (%d pages read now)%s", len(records), args.out / "summary.txt",
              collector.fetched, f"; {stopped}" if stopped else "")
