@@ -15,6 +15,7 @@ from price_bot.delivery import Alerter, ChatSender
 from price_bot.enrich import Enricher
 from price_bot.http import HttpClient, RateLimiter, set_host_limit
 from price_bot.models import Filters, SearchConfig, Subscription, search_key
+from price_bot.export import send_once
 from price_bot.nightly import Nightly, next_run, note_start, send_report
 from price_bot.settings import Settings, storage_warning
 from price_bot.sources import SOURCES
@@ -194,6 +195,20 @@ class Bot:
             self.alerter.notify(f"⚠️ {warning}")
         if self.settings.nightly_at and not (self.report_chat_id or self.alerter.admin_chat_id):
             log.warning("No REPORT_CHAT_ID or ADMIN_CHAT_ID: the night report only goes to this log")
+        self._send_data()
+
+    def _send_data(self) -> Optional[threading.Thread]:
+        """SEND_DATA: the history of sent listings as a file to the admin chat, once per value, in the
+        background (``price_bot.export``)."""
+        if not self.settings.send_data:
+            return None
+        chat_id = self.alerter.admin_chat_id or self.report_chat_id
+        thread = threading.Thread(
+            target=send_once, name="send-data", daemon=True,
+            args=(self.store, self.telegram, chat_id, self.settings.send_data, self.settings.data_dir),
+        )
+        thread.start()
+        return thread
 
     def _check_chats(
         self, pairs: list[tuple[Subscription, SearchConfig]]

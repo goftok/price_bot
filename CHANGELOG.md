@@ -29,6 +29,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.6.0] - 19-12.2026
+
+### Added
+- `SEND_DATA`: set it to any value and, at its next start, the bot sends its history of sent
+  listings to `ADMIN_CHAT_ID` as a gzipped file (once for that value; another value sends it
+  again). Each line: the listing with its seller (id and name), chat, send time, the night check's
+  mark (no longer online, reserved) and when, views at sending. A bot can't read a chat's
+  history; the bot's database has all of it. `python -m price_bot.export` writes the same file.
+- `python -m price_bot.sold` reads that file (and the bot's database): with `--marked`, the
+  listings the bot marked sold, with the seller already known.
+
 ## [6.5.1] - 19-12.2026
 
 ### Added

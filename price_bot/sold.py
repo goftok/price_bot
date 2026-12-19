@@ -8,7 +8,9 @@ Reads 2dehands listing ids from any of:
   chat, title, send time and views at sending; and the night check's "no longer online" lines;
 - a Telegram chat export (Telegram Desktop, JSON), with the message time and whether the bot marked
   the message as no longer online or reserved;
-- the bot's database file (``*.sqlite3``);
+- the bot's history of sent listings, which it sends to the admin chat (``SEND_DATA``, see
+  ``price_bot.export``): every listing with its seller and the night check's marks; or its database
+  file (``*.sqlite3``);
 - any other text with 2dehands links or ids (a list of links, an HTML export).
 
 Then looks at each listing's page now: still online, reserved, or gone (2dehands answers 410 for a
@@ -32,6 +34,7 @@ Writes, in ``--out``:
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import logging
 import re
@@ -43,14 +46,15 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
-from typing import Any, Callable, Iterable, Optional
+from typing import Any, Callable, Iterable, Iterator, Optional
 
+from price_bot.export import rows as export_rows
 from price_bot.http import FetchError, HttpClient, set_host_limit
 from price_bot.sellers import (
     CAR, UNKNOWN, ListingPage, Profile, ProfileListing, Review, ReviewPage, SellerPages, is_car,
     kind_of_category, seller_signals,
 )
-from price_bot.store import ACTIVE, GONE, RESERVED
+from price_bot.store import ACTIVE, GONE, RESERVED, Store
 from price_bot.textutil import slugify
 
 log = logging.getLogger("price_bot.sold")
@@ -89,6 +93,8 @@ class Seen:
     sent_after_s: Optional[int] = None  # seconds from publication to the views reading at sending
     marked: Optional[str] = None  # gone | reserved: what the bot or the night check said
     marked_at: Optional[str] = None  # when, UTC
+    seller_id: Optional[str] = None  # from the bot's history: in case the page no longer says
+    seller_name: Optional[str] = None
     inputs: set[str] = field(default_factory=set)
 
     def sent(self, at: Optional[str]) -> None:
@@ -109,7 +115,10 @@ def read_inputs(paths: Iterable[Path]) -> dict[str, Seen]:
 
     for path in paths:
         if path.suffix in (".sqlite3", ".db"):
-            _read_database(path, get)
+            _read_export(export_rows(Store(path)), path, get)
+            continue
+        if path.name.endswith((".jsonl", ".jsonl.gz")):
+            _read_export(_jsonl(path), path, get)
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         if path.suffix == ".json" and _read_telegram(text, path, get):
@@ -221,33 +230,35 @@ def _mark_time(body: str, sent: Optional[str], message: dict) -> Optional[str]:
         return None
 
 
-def _read_database(path: Path, get: Callable[[str, Path], Seen]) -> None:
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    db.row_factory = sqlite3.Row
-    try:
-        rows = db.execute("SELECT * FROM deliveries WHERE status = 'sent'").fetchall()
-        checks = {r["listing_id"]: r for r in db.execute("SELECT * FROM listing_checks WHERE source = '2dehands'")}
-    except sqlite3.Error as exc:
-        log.warning("%s: not the bot's database (%s)", path, exc)
-        return
-    finally:
-        db.close()
-    for row in rows:
-        listing = json.loads(row["listing_json"])
-        if listing.get("source") != "2dehands":
+def _read_export(items: Iterable[dict], path: Path, get: Callable[[str, Path], Seen]) -> None:
+    """The bot's history of sent listings (``python -m price_bot.export``, or its database)."""
+    for row in items:
+        if not isinstance(row, dict) or row.get("source") != "2dehands" or not row.get("id"):
             continue
-        item = get(listing["id"], path)
-        item.sent(datetime.fromtimestamp(row["sent_at"], timezone.utc).strftime("%Y-%m-%d %H:%M"))
-        item.chats.add(row["subscription"])
-        item.title = item.title or listing.get("title")
-        check = checks.get(listing["id"])
-        if check is not None:
-            item.views_at_send = check["send_views"] if check["send_views"] is not None else item.views_at_send
-            item.saves_at_send = check["send_saves"] if check["send_saves"] is not None else item.saves_at_send
-            if check["state"] in (GONE, RESERVED):
-                item.marked = check["state"]
-        if row["marked"] in (GONE, RESERVED):
+        item = get(row["id"], path)
+        item.sent((row.get("sent_at") or "")[:16] or None)
+        if row.get("chat"):
+            item.chats.add(row["chat"])
+        item.title = item.title or row.get("title")
+        if row.get("views_at_send") is not None:
+            item.views_at_send, item.saves_at_send = row["views_at_send"], row.get("saves_at_send")
+        if row.get("marked") in (GONE, RESERVED):
             item.marked = row["marked"]
+            item.marked_at = (row.get("marked_at") or "")[:16] or item.marked_at
+        item.seller_id = item.seller_id or row.get("seller_id")
+        item.seller_name = item.seller_name or row.get("seller_name")
+
+
+def _jsonl(path: Path) -> Iterator[dict]:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                try:
+                    yield json.loads(line)
+                except ValueError:
+                    continue
 
 
 # ------------------------------------------------------------------------------------------ cache
@@ -384,6 +395,8 @@ def collect(seen: dict[str, Seen], collector: Collector, *, everything: bool = F
     try:
         for n, listing_id in enumerate(ids, 1):
             page = collector.listing(listing_id)
+            if page is not None and page.seller_id is None and seen[listing_id].seller_id:
+                page = replace(page, seller_id=seen[listing_id].seller_id, seller_name=seen[listing_id].seller_name)
             if page is not None:
                 listings[listing_id] = page
             if n % 25 == 0 or n == len(ids):
