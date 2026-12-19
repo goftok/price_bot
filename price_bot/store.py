@@ -395,6 +395,11 @@ class Store:
         with self._tx() as c:
             c.execute("UPDATE deliveries SET marked = ? WHERE id = ?", (marked, delivery_id))
 
+    def sent_page(self, after_id: int, limit: int = 2000) -> list[sqlite3.Row]:
+        """Sent deliveries by id, ``limit`` at a time (for an export of everything)."""
+        return self._query("SELECT * FROM deliveries WHERE status = ? AND id > ? ORDER BY id LIMIT ?",
+                           (SENT, after_id, limit))
+
     def sent_since(self, since: float) -> list[sqlite3.Row]:
         """Deliveries sent since then, oldest first."""
         return self._query("SELECT * FROM deliveries WHERE status = ? AND sent_at >= ? ORDER BY sent_at", (SENT, since))

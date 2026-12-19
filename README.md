@@ -106,6 +106,7 @@ poetry run python main.py
 | `ENRICH_OTOMOTO` / `ENRICH_SELLER` | `1` | otomoto price comparison / 2dehands seller info |
 | `ENRICH_PHONE` | `1` | AutoScout24: the seller's phone number, added to the message |
 | `VIEWS_AT_SEND` | `30` | % of the 2dehands listings whose views are read right after sending (100 = all; each is a request) |
+| `SEND_DATA` | – | any value: at the next start the bot sends its history of sent listings (with the sold marks) to `ADMIN_CHAT_ID` as a file, once for that value |
 | `PLN_PER_EUR` | live NBP rate | fixed exchange rate override |
 | `LOG_LEVEL` | `INFO` | |
 
@@ -265,9 +266,19 @@ take about 4 hours at 20 a minute.
 poetry run python -m price_bot.sold result.json --marked --rate 20 --out sold
 ```
 
-A Telegram export: in Telegram Desktop, the chat's ⋮ menu → Export chat history, without photos
-and other media, format "Machine-readable JSON"; the `result.json` it makes. The links are in the
-messages' buttons, which the export keeps.
+**The bot's history.** A bot can't read a chat's history, but the bot keeps everything it sent in
+its database: each listing with its seller, when and to which chat, and the night check's marks
+with their times (kept 60 days). Set `SEND_DATA=1` on Railway: at its next start the bot sends it
+to `ADMIN_CHAT_ID` as `sent-listings-….jsonl.gz` (once for that value; `SEND_DATA=2` sends it
+again). That file is the best input:
+
+```shell
+poetry run python -m price_bot.sold sent-listings-20261219-1830.jsonl.gz --marked --rate 20 --out sold
+```
+
+Where the database is, `python -m price_bot.export` writes the same file (`--send`: to the admin
+chat). A Telegram Desktop chat export in "Machine-readable JSON" works too (the links are in the
+messages' buttons); an HTML export has no marks.
 
 Output in `--out`: `sold.jsonl` (one listing per line with everything above), `summary.txt` (one
 line per listing with the numbers that matter for a private-seller filter, and totals such as "no

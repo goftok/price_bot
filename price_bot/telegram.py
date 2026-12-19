@@ -162,6 +162,22 @@ class Telegram:
         result = self.call("sendMessage", payload)
         return (result or {}).get("message_id")
 
+    def send_document(self, chat_id: str, filename: str, data: bytes, caption: str = "") -> Optional[int]:
+        """A file in the chat (the Bot API takes up to 50 MB)."""
+        if self.dry_run:
+            log.info("[dry-run] file %s (%d bytes) to %s: %s", filename, len(data), chat_id, caption)
+            return -next(self._fake_ids)
+        url = API_URL.format(token=self.token, method="sendDocument")
+        try:
+            response = self.session.post(url, data={"chat_id": chat_id, "caption": caption[:1024]},
+                                         files={"document": (filename, data)}, timeout=(self.timeout[0], 120))
+            result = response.json()
+        except (requests.RequestException, ValueError) as exc:
+            raise RetryLater(10, f"sending the file failed: {type(exc).__name__}") from None
+        if not result.get("ok"):
+            raise PermanentError(f"{result.get('error_code')}: {result.get('description')}")
+        return (result.get("result") or {}).get("message_id")
+
     def send_listing(self, chat_id: str, message: OutgoingMessage) -> Optional[int]:
         """Send a listing; returns the Telegram message id."""
         if self.dry_run:

@@ -76,6 +76,7 @@ class Settings:
     audit_interval_min: float
     catchup_window_min: float
     pln_per_eur: Optional[float]
+    send_data: Optional[str] = None  # any value: send the history of sent listings once (python -m price_bot.export)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -112,6 +113,7 @@ class Settings:
             audit_interval_min=_float("AUDIT_INTERVAL_MIN", 60.0),
             catchup_window_min=_float("CATCHUP_WINDOW_MIN", 180.0),
             pln_per_eur=float(pln) if pln else None,
+            send_data=_env("SEND_DATA"),
         )
 
     def poll_interval(self, source: str) -> float:

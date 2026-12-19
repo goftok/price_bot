@@ -158,3 +158,16 @@ def test_the_hourly_audit_goes_to_the_log_not_to_the_chat(tmp_path, monkeypatch,
     bot._audit_loop(stop)
     assert sent == []  # the chat gets the statistics once a day (the night report)
     assert any(r.levelno == logging.WARNING and "cars_2dehands_4" in r.getMessage() for r in caplog.records)
+
+
+def test_send_data_sends_the_history_of_sent_listings_to_the_admin_chat_once(tmp_path, monkeypatch):
+    cfg, _ = settings(tmp_path, monkeypatch, CHAT_ID4="-1001867633636", CHAT_ID5="-1002574788425",
+                      ADMIN_CHAT_ID="555", SEND_DATA="1")
+    files = []
+    monkeypatch.setattr(Telegram, "send_document",
+                        lambda self, chat, name, data, caption="": files.append((chat, name)) or 1)
+    bot = Bot(cfg)
+    bot._send_data().join()
+    assert [chat for chat, _ in files] == ["555"] and files[0][1].endswith(".jsonl.gz")
+    bot._send_data().join()  # a restart with the same value: not again
+    assert len(files) == 1
