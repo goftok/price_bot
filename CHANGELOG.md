@@ -29,6 +29,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Known Issues
 - Parameters for determining the suggested price from Otomoto need fine-tuning to improve accuracy.
 - Regex logic for extracting the car’s year requires further refinement for cases where the year is not directly available from 2dehands parameters.
+## [6.5.0] - 19-12.2026
+
+### Added
+- `python -m price_bot.sold`: sold 2dehands listings and their sellers, as a dataset for a
+  private-seller filter. Reads the bot's logs, Telegram chat exports, the bot's database or any
+  text with 2dehands links; looks at each listing now (online, reserved, gone) and, for the gone
+  and reserved ones, at the seller's profile (account age, DSA trader, their listings by category:
+  other cars, parts) and all their reviews (what they sold and bought, by category). A car the
+  seller put online again under a new listing is not counted as sold. Writes `sold.jsonl` and a
+  one-line-per-listing `summary.txt`; resumes from its cache.
+- The night check logs each listing that went away or was reserved, with its seller and the
+  views when it was sent: "nightly 2dehands m…: no longer online (sold or removed) 10 h after
+  publication; … seller Jan 61624017".
+
 ## [6.4.2] - 15-12.2026
 
 ### Added

@@ -196,7 +196,9 @@ set). Per site:
   from the same pages (the search results don't have it), with the most viewed ones. Every page
   looked at also gets a log line, e.g. `nightly 2dehands m2476122866: 49 views, 0 saves after 9 h`.
 * **No longer online**: how many of the sent listings are gone or reserved, and how many
-  messages were marked.
+  messages were marked. Each one also gets a log line with its seller, e.g. `nightly 2dehands
+  m2478380695: no longer online (sold or removed) 10 h after publication; 4 views, 0 saves when
+  sent: ford transit h3 l3 https://www.2dehands.be/…; seller Jan 61624017` (see below).
 
 Then, for the bot: restarts in the last 24 hours, polls, requests and errors per watcher since the
 last report, and Telegram sent/failed/waiting.
@@ -220,6 +222,45 @@ reads at 5 requests a minute per site so that it can run next to the bot; that m
 ```shell
 poetry run python -m price_bot.nightly --no-send   # print the report; --no-edit: don't touch messages
 ```
+
+## Sold listings and their sellers
+
+To learn what private sellers look like (and what resellers who call themselves private look
+like), `price_bot.sold` turns the bot's history into a dataset:
+
+```shell
+poetry run python -m price_bot.sold app.log result.json --out sold
+```
+
+It takes any mix of: the bot's logs (every "sent 2dehands …" line, with the chat, title, time and
+views at sending, and the night check's "no longer online" lines), a Telegram chat export
+(Telegram Desktop, JSON: the links in the messages and whether the bot marked them), the bot's
+database file, or any text with 2dehands links. For each listing it reads the page as it is now:
+online, reserved, or gone (2dehands answers 410 for sold, deleted and expired alike; the page still
+names the seller and the category). For each gone or reserved one (`--all`: every one) it reads
+the seller's profile and all their reviews:
+
+* **the seller**: account age (exact registration date), what they call themselves (`CONSUMER`),
+  whether they are a registered trader under the EU Digital Services Act or show business
+  features or external reviews;
+* **their listings now**: how many, by category (all of them, from the profile's category
+  counts), with the first page by title and price: other cars, parts and accessories, "Auto
+  Inkoop" (we buy your car) ads;
+* **their reviews**: every one, with what they did in that deal (a buyer reviewed them: they
+  **sold** it; a seller reviewed them: they **bought** it), the item's title and category, the
+  date and the score. A category is placed by its name ("Ford" → car, "Banden en Velgen" → car
+  part); a name that is both a car and a motorbike brand ("BMW") is settled from the item's page
+  while it still exists.
+
+A gone listing whose car the seller has put online again (a new listing, the same title) is not
+sold: it is shown as "online again as m…" and left out of the totals.
+
+Output in `--out`: `sold.jsonl` (one listing per line with everything above), `summary.txt` (one
+line per listing with the numbers that matter for a private-seller filter, and totals such as "no
+other car listing and at most 1 car sold"), and `cache.sqlite3`: every page read, so that a second
+run only reads what is new and an interrupted run goes on where it stopped. It reads at
+`--rate` requests a minute (15); run it from another address than the bot's, or slower. About
+three requests per gone listing: 1,000 listings from a day of the bot take about an hour.
 
 ## Tests
 

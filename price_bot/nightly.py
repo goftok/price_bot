@@ -250,6 +250,7 @@ class Nightly:
                          result.views, result.saves or 0, hours, (listing.get("title") or "")[:50], url)
 
         # Mark the messages (or take the mark off a listing that is no longer reserved).
+        known = self.store.checks(source.name, by_listing)
         for listing_id, deliveries in by_listing.items():
             state = states.get(listing_id)
             if state is None:
@@ -257,6 +258,8 @@ class Nightly:
             night.gone += state == GONE
             night.reserved += state == RESERVED
             wanted = state if state in STATUS_LINES else None
+            if wanted and any(row["marked"] != wanted for row in deliveries):
+                _log_change(source.name, listing_id, wanted, deliveries[0], known.get(listing_id), now)
             for row in deliveries:
                 if row["marked"] == wanted or row["message_id"] is None:
                     continue
@@ -270,7 +273,6 @@ class Nightly:
                  f" (page checks stopped: {night.stopped})" if night.stopped else "")
 
         # How fast: publication (2dehands) or creation (AutoScout24) -> sent, and found -> sent.
-        known = self.store.checks(source.name, by_listing)
         starts = [float(x) for x in json.loads(self.store.kv_get("starts") or "[]")]
         for listing_id, deliveries in by_listing.items():
             sent_at = min(r["sent_at"] for r in deliveries)
@@ -460,6 +462,19 @@ class Nightly:
             {f"blocks:{site}": {"blocks": lim.blocks, "refusals": lim.refusals} for site, lim in self.limiters.items()}
         )
         self._last_at = now
+
+
+def _log_change(source: str, listing_id: str, state: str, delivery, check, now: float) -> None:
+    """One line per listing that went away or was reserved, with its seller: the logs then name
+    every sold listing (``python -m price_bot.sold`` reads them)."""
+    listing = json.loads(delivery["listing_json"])
+    what = "no longer online (sold or removed)" if state == GONE else "reserved"
+    if check is not None and check["published_at"]:
+        what += f" {max(0.0, now - check['published_at']) / 3600:.0f} h after publication"
+    if check is not None and check["send_views"] is not None:
+        what += f"; {check['send_views']} views, {check['send_saves'] or 0} saves when sent"
+    log.info("nightly %s %s: %s: %s %s; seller %s %s", source, listing_id, what, (listing.get("title") or "")[:60],
+             listing.get("url") or "", listing.get("seller_name") or "?", listing.get("seller_id") or "?")
 
 
 def note_start(store: Store, at: float) -> None:
