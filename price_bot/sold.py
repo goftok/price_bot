@@ -35,7 +35,7 @@ import sqlite3
 import sys
 import time
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
@@ -423,10 +423,13 @@ def record(page: ListingPage, seen: Seen, profile: Optional[Profile], reviews: O
         }
     if reviews is not None:
         out["reviews"] = [
-            {"date": r.date, "role": r.role, "kind": r.kind, "category": r.category, "title": r.title, "score": r.score}
+            {"date": r.date, "role": r.role, "kind": r.kind, "category": r.category, "title": r.title,
+             "score": r.score, "item_id": r.item_id}
             for r in reviews.reviews
         ]
-    out["signals"] = seller_signals(profile, reviews, page.id, page.title or seen.title)
+    if not page.title and seen.title:
+        page = replace(page, title=seen.title)
+    out["signals"] = seller_signals(profile, reviews, page)
     return out
 
 
@@ -462,7 +465,8 @@ def summary_line(r: dict) -> str:
     state = r["state"]
     if s.get("relisted"):
         state += " but the same car is online again as " + ", ".join(s["relisted"])
-    parts = [r["id"], state, f"{(r.get('title') or '')[:60]} {price}", sent, "seller " + who]
+    title = " ".join((r.get("title") or "").split())[:60]
+    parts = [r["id"], state, f"{title} {price}", sent, "seller " + who]
     if "listings" in s:
         extra = f", buys-cars ads {s['buys_cars_listings']}" if s.get("buys_cars_listings") else ""
         parts.append(f"listings {s['listings']}: other cars {s['other_car_listings']}, "
@@ -470,7 +474,8 @@ def summary_line(r: dict) -> str:
     if "reviews_read" in s:
         parts.append(f"reviews {s['reviews_read']}: sold {s['sold']} ({s['cars_sold']} cars), "
                      f"bought {s['bought']} ({s['cars_bought']} cars), since {s.get('first_review') or '-'}")
-    cars = [f"{x['role']} {x['date']} {x['title']}" for x in r.get("reviews", []) if is_car(x["kind"])]
+    cars = [f"{x['role']} {x['date']} {' '.join((x['title'] or '').split())[:50]}"
+            for x in r.get("reviews", []) if is_car(x["kind"])]
     relisted = set(s.get("relisted") or [])
     other_cars = [x["title"] for x in (r.get("seller_listings") or {}).get("first_page", [])
                   if x["kind"] == CAR and x["url"].rsplit("/", 1)[-1].split("-")[0] not in relisted]
@@ -478,7 +483,7 @@ def summary_line(r: dict) -> str:
         parts.append("car deals: " + "; ".join(cars[:6]) + (" …" if len(cars) > 6 else ""))
     if other_cars:
         more = " …" if len(other_cars) > 6 else ""
-        parts.append("other car ads: " + "; ".join(t[:40] for t in other_cars[:6]) + more)
+        parts.append("other car ads: " + "; ".join(" ".join(t.split())[:40] for t in other_cars[:6]) + more)
     return " | ".join(parts)
 
 

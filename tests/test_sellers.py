@@ -3,8 +3,8 @@ import json
 import pytest
 
 from price_bot.sellers import (
-    BOUGHT, CAR, CAR_BUYING, OTHER, PART, SOLD, UNKNOWN, kind_of_category, kind_of_name, parse_listing_page,
-    parse_profile, parse_reviews, same_item, seller_signals,
+    BOUGHT, CAR, CAR_BUYING, OTHER, PART, SOLD, UNKNOWN, ListingPage, kind_of_category, kind_of_name,
+    parse_listing_page, parse_profile, parse_reviews, same_item, seller_signals,
 )
 from price_bot.store import ACTIVE, GONE, RESERVED
 
@@ -158,10 +158,18 @@ def test_signals_leave_out_the_listing_itself_and_the_same_car_put_online_again(
                 item("m1", "Velgen 15 inch", 2600, 2635)]
     profile = parse_profile(profile_page(listings, CATEGORIES))
     reviews = parse_reviews(f"<script>window.__ENV_CONFIG__ = {json.dumps(REVIEWS)};</script>")
-    signals = seller_signals(profile, reviews, "m2", "Fiat 500 1.2 benzine 2012", now=NOW)
+    this = ListingPage("m2", GONE, title="Fiat 500 1.2 benzine 2012", price_eur=1000.0, category_id=111, kind=CAR)
+    signals = seller_signals(profile, reviews, this, now=NOW)
     assert signals["relisted"] == ["m3"]
     assert signals["other_car_listings"] == 0  # m2 is this one, m3 the same car again
     assert (signals["cars_sold"], signals["cars_bought"], signals["sold"], signals["bought"]) == (1, 0, 2, 1)
     assert (signals["part_listings"], signals["account_years"], signals["first_review"]) == (1, 2.3, "2018-01-09")
-    elsewhere = seller_signals(profile, None, "m9", "BMW 320d touring 2015", now=NOW)
-    assert elsewhere["other_car_listings"] == 2 and elsewhere["relisted"] == []
+    elsewhere = ListingPage("m9", GONE, title="BMW 320d touring 2015", price_eur=8000.0, category_id=96, kind=CAR)
+    assert seller_signals(profile, None, elsewhere, now=NOW)["other_car_listings"] == 2
+    # Put online again with other words, but the same brand and price
+    reworded = ListingPage("m9", GONE, title="Moet weg: 500 in topstaat", price_eur=990.0, category_id=111, kind=CAR)
+    assert sorted(seller_signals(profile, None, reworded, now=NOW)["relisted"]) == ["m2", "m3"]
+    shorter = ListingPage("m9", GONE, title="Fiat 500 1.2 benzine", price_eur=None, category_id=111, kind=CAR)
+    assert sorted(seller_signals(profile, None, shorter, now=NOW)["relisted"]) == ["m2", "m3"]
+    other_brand = ListingPage("m9", GONE, title="Fiat 500 1.2 benzine", price_eur=None, category_id=96, kind=CAR)
+    assert sorted(seller_signals(profile, None, other_brand, now=NOW)["relisted"]) == ["m2", "m3"]  # the title alone

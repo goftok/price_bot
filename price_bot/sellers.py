@@ -82,11 +82,14 @@ def is_car(kind: Optional[str]) -> bool:
 _WORD_RE = re.compile(r"[a-z0-9]{2,}")
 
 
+def _words(title: Optional[str]) -> set[str]:
+    return set(_WORD_RE.findall(strip_accents(title or "").lower()))
+
+
 def same_item(a: Optional[str], b: Optional[str]) -> bool:
     """Two titles for the same thing: most of their words in common ("Opel Corsa 1.3 diesel 2008"
     deleted and put online again as "OPEL CORSA 1.3 DIESEL - 2008")."""
-    words_a = set(_WORD_RE.findall(strip_accents(a or "").lower()))
-    words_b = set(_WORD_RE.findall(strip_accents(b or "").lower()))
+    words_a, words_b = _words(a), _words(b)
     if len(words_a) < 2 or len(words_b) < 2:
         return False
     return len(words_a & words_b) / len(words_a | words_b) >= 0.6
@@ -346,17 +349,33 @@ class SellerPages:
 # ---------------------------------------------------------------------------------------- summary
 
 
-def seller_signals(profile: Optional[Profile], reviews: Optional[ReviewPage], listing_id: Optional[str] = None,
-                   title: Optional[str] = None, now: Optional[float] = None) -> dict[str, Any]:
-    """The numbers a private-seller filter would look at. ``listing_id`` and ``title``: the listing in
-    question. Neither it nor the same car put online again (``relisted``) counts among the seller's
-    other car listings."""
+def same_car(listing: Optional[ListingPage], other: ProfileListing) -> bool:
+    """The seller's other listing is this car put online again: (nearly) the same title; or the same
+    brand with the same price, or with one title within the other ("Skoda Roomster 1.6 TDI" and
+    "Skoda Roomster 1.6 TDI 2013 - ct ok")."""
+    if listing is None or other.id == listing.id or other.kind != CAR:
+        return False
+    if same_item(listing.title, other.title):
+        return True
+    if listing.category_id is None or listing.category_id != other.category_id:
+        return False
+    if listing.price_eur and other.price_eur and abs(listing.price_eur - other.price_eur) <= 0.03 * listing.price_eur:
+        return True
+    words_a, words_b = _words(listing.title), _words(other.title)
+    shorter = min(len(words_a), len(words_b))
+    return shorter >= 2 and len(words_a & words_b) >= 0.8 * shorter
+
+
+def seller_signals(profile: Optional[Profile], reviews: Optional[ReviewPage], listing: Optional[ListingPage] = None,
+                   now: Optional[float] = None) -> dict[str, Any]:
+    """The numbers a private-seller filter would look at. ``listing``: the listing in question.
+    Neither it nor the same car put online again (``relisted``) counts among the seller's other car
+    listings."""
     out: dict[str, Any] = {}
     if profile is not None:
         cars = profile.listings_by_kind.get(CAR, 0)
-        this_listed = any(item.id == listing_id for item in profile.listings if item.kind == CAR)
-        relisted = [item.id for item in profile.listings
-                    if item.id != listing_id and item.kind == CAR and same_item(title, item.title)]
+        this_listed = listing is not None and any(i.id == listing.id for i in profile.listings if i.kind == CAR)
+        relisted = [item.id for item in profile.listings if same_car(listing, item)]
         out.update(
             account_years=_years_since(profile.registered, now),
             listings=profile.listings_total,
