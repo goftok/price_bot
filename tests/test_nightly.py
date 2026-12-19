@@ -1,6 +1,7 @@
 """The nightly check: which sent listings are gone, their messages marked, and the report."""
 
 import json
+import logging
 from datetime import datetime
 
 import pytest
@@ -102,7 +103,7 @@ def setup_night(store, ids=("m1", "m2", "m3", "m4"), sample=0):
     store.register_search("k", "fake", {}, [{"name": "cheap"}])
     store.record_baseline("k", [make_listing("m0", 0)], NOW - 10 * 3600, None)
     for n, listing_id in enumerate(ids, start=1):
-        listing = make_listing(listing_id, n)
+        listing = make_listing(listing_id, n, seller_id=f"s-{listing_id}", seller_name=f"seller-{listing_id}")
         listing.url = f"https://site/{listing_id}"
         store.record_listing("k", listing, NOW - 3600 + n, MATCHED, {}, [("cheap", "chat-4")])
         delivery = store.next_pending("chat-4", NOW)
@@ -127,6 +128,22 @@ def test_gone_and_reserved_listings_are_marked_and_only_missing_ones_are_looked_
     (chat, message_id, message), = telegram.edits
     assert (chat, message_id) == ("chat-4", 102) and message.plain.startswith("❌ NO LONGER ONLINE")
     assert "No longer online: 1 of 4 sent (25%)" in report and "messages marked: 1" in report
+
+
+def test_each_listing_that_went_away_is_logged_with_its_seller(store, caplog):
+    site, telegram, nightly = setup_night(store)
+    store.record_send_views("fake", "m2", 5, 1, NOW - 4 * 3600, NOW - 3600)
+    site.listings = [make_listing(i, n) for n, i in [(4, "m4"), (3, "m3"), (1, "m1")]]
+    site.pages = {"m2": ListingCheck(GONE)}
+    with caplog.at_level(logging.INFO, logger="price_bot.nightly"):
+        nightly.run(now=NOW)
+    lines = [r.getMessage() for r in caplog.records if "no longer online (sold" in r.getMessage()]
+    assert lines == ["nightly fake m2: no longer online (sold or removed) 4 h after publication; 5 views, 1 saves "
+                     "when sent: Car m2 https://site/m2; seller seller-m2 s-m2"]
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="price_bot.nightly"):
+        nightly.run(now=NOW + 60)  # already marked: not again
+    assert not [r for r in caplog.records if "no longer online (sold" in r.getMessage()]
 
 
 def test_a_reserved_listing_is_marked_and_unmarked_when_it_is_available_again(store):
